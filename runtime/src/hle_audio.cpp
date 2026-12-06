@@ -142,6 +142,15 @@ static void sceAudioGetChannelRestLength(PspCtx* c) {
 }
 
 bool audio_out2_reserved() { return g_out2.reserved; }
+// Diagnóstico: si el audio del video lleva más de 300 ms sin envíos, muestra en qué espera cada hilo (una vez por hueco).
+void audio_out2_check() {
+    static uint64_t dumped_for = 0;
+    if (!g_out2.reserved || !g_out2.last_out || dumped_for == g_out2.last_out) return;
+    if (now_us() - g_out2.last_out < 300000) return;
+    dumped_for = g_out2.last_out;
+    LOGI("audio", "Output2 sin envíos hace %.0f ms:", (now_us() - g_out2.last_out) / 1e3);
+    k::dump_threads();
+}
 
 static void sceAudioOutput2Reserve(PspCtx* c) {
     if (g_out2.reserved) return RET(c, ERR_AUDIO_NO_CH);

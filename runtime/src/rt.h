@@ -45,8 +45,7 @@ void call_psp(PspCtx* c, uint32_t addr); // llama una función PSP con el contex
 
 // ---------- Tiempo ----------
 extern uint64_t g_prof_idle_us, g_prof_present_us;   // medición: espera ociosa del planificador y tiempo en presentar (µs reales)
-extern bool g_bink60;   // prueba: no bajar a 30 durante los videos Bink (--bink60 o LBP_BINK60)
-bool fps60_active();     // 60 fps en efecto ahora (fps_unlock y no forzado a 30 por un video)
+bool fps60_active();     // 60 fps en efecto ahora
 uint64_t now_us(); // reloj virtual del sistema en microsegundos (acelerado en avance rápido)
 uint64_t real_us(); // reloj real
 void set_speed(int s); // 1 = normal; >1 = avance rápido

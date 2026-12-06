@@ -23,9 +23,6 @@ public class GameActivity extends SDLActivity {
             try {
                 ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(iso, "r");
                 if (pfd != null) {
-                    // Prueba (solo por adb: am start ... --ez bink60 true): videos Bink a 60 fps
-                    if (getIntent().getBooleanExtra("bink60", false))
-                        return new String[] {"--iso", "fd:" + pfd.detachFd(), "--bink60"};
                     return new String[] {"--iso", "fd:" + pfd.detachFd()};
                 }
             } catch (Exception e) {

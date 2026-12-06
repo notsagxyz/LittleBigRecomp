@@ -86,11 +86,9 @@ static void apply_fps_patch(bool on) {
     applied = on;
     LOGI("display", "paso fijo = 1/%d s", on ? 60 : 30);
 }
-bool g_bink60 = false;
-bool fps60_active() { return ge::g_video.fps_unlock && (g_bink60 || !audio_out2_reserved()); }
+
+bool fps60_active() { return ge::g_video.fps_unlock; }
 static void sceDisplayWaitVblankStart(PspCtx* c) {
-    // Durante un video Bink (canal Output2 reservado) se vuelve a 30: en Android, a 60 la voz de los videos
-    // del tutorial se cortaba y pasaba a la siguiente (causa en estudio; no es falta de CPU).
     bool unlock = fps60_active();
     apply_fps_patch(unlock);
     if (unlock && c->r[31] == 0x08A20A08u) { RET(c, 0); return; }

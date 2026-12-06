@@ -25,4 +25,5 @@ uint32_t queued(int id);
 namespace rt {
 // El canal Output2 está reservado: lo usa el audio de los videos Bink (hle_audio.cpp).
 bool audio_out2_reserved();
+void audio_out2_check();
 }

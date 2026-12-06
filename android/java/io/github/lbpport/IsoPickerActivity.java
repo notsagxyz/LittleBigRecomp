@@ -173,7 +173,6 @@ public class IsoPickerActivity extends Activity {
 
     private void startGame() {
         Intent g = new Intent(this, GameActivity.class);
-        if (getIntent().getBooleanExtra("bink60", false)) g.putExtra("bink60", true);
         startActivity(g);
         finish();
     }

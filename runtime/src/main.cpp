@@ -43,7 +43,6 @@ int main(int argc, char** argv) {
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");   // Atrás = START, no cierra la app
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");   // solo horizontal (los dos lados)
 #endif
-    if (getenv("LBP_BINK60")) g_bink60 = true;
     for (int i = 1; i < argc; i++) if (std::string(argv[i]) == "--input-selftest") return input::selftest();
     std::string iso, image, ms = "memstick";
     bool headless = false, mute = getenv("LBP_MUTE") != nullptr; int scale = 0;
@@ -57,7 +56,6 @@ int main(int argc, char** argv) {
         else if (a == "--scale") scale = atoi(next().c_str());
         else if (a == "--headless") headless = true;
         else if (a == "--mute") mute = true;
-        else if (a == "--bink60") { g_bink60 = true; LOGI("main", "videos Bink a 60 fps (prueba)"); }
         else if (a == "--log") { std::string l = next(); g_log_level = l == "trace" ? Lv::Trace : l == "debug" ? Lv::Debug : Lv::Info; }
         else usage();
     }
