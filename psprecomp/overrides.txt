@@ -1,0 +1,4 @@
+# Funciones del EBOOT de LittleBigPlanet (USA) que se reemplazan por código nativo del runtime
+# (runtime/src/overrides.cpp). Son rutinas en ensamblador escrito a mano cuyo flujo de control
+# (saltos calculados a mitad de bloque) no se puede recompilar estáticamente.
+0x08AF3740  # transformación MD5 (a0 = estado[4], a1 = bloque de 64 bytes); usada por FIOS

@@ -1,0 +1,10 @@
+[package]
+name = "psprecomp"
+version = "0.1.0"
+edition = "2021"
+description = "Recompilador estático MIPS/Allegrex (PSP) -> C"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3

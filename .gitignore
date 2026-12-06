@@ -1,0 +1,29 @@
+# Nunca subir archivos del juego ni nada derivado de él
+*.iso
+*.cso
+*.BIN
+*.bin
+*.elf
+*.prx
+*.arc
+*.bik
+*.sfo
+game/
+dump/
+generated/
+build/
+
+keys/
+
+# Recursos personales del APK local (p. ej. un ícono propio): no se suben
+android/res-local/
+
+# Dependencias descargadas (se bajan de nuevo con los scripts de tools/)
+third_party/ffmpeg_dl/
+third_party/sdl_dl/
+third_party/SDL3-3.4.22/
+third_party/SDL3-3.4.22-src/
+
+# Claves (se generan desde keys/, que no se sube) y salida de compilación de psprecomp
+runtime/src/eboot_keys.h
+psprecomp/target/

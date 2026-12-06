@@ -1,0 +1,258 @@
+// Menú de inicio (ver launcher.h). Se dibuja con el mismo pase de pantalla que los controles
+// táctiles, sobre la ventana completa, antes de que corra una sola instrucción del juego.
+// Textos en inglés (solo ASCII: así el ancho del texto se calcula exacto para alinearlo).
+#include "launcher.h"
+#include "rt.h"
+#include "ge.h"
+#include "input.h"
+#include "touch.h"
+#include "ui.h"
+#include <SDL3/SDL.h>
+#include <algorithm>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+namespace rt::launcher {
+
+namespace {
+
+enum Item { Resolution, Fps, Play };
+
+// Bits de sceCtrl
+constexpr uint32_t kUp = 0x10, kRight = 0x20, kDown = 0x40, kLeft = 0x80, kStart = 0x8, kCross = 0x4000;
+constexpr float kPi = 3.14159265f;
+
+#ifdef __ANDROID__
+constexpr int kMaxScale = 4;   // más que esto en un teléfono no se nota y cuesta mucho
+#else
+constexpr int kMaxScale = ge::kMaxRenderScale;
+#endif
+
+struct Row { Item item; float x0, y0, x1, y1; float chip_x0, chip_x1; };
+
+const Item kItems[] = {Resolution, Fps, Play};
+constexpr int kCount = 3;
+int g_sel = kCount - 1;
+bool g_play = false;
+std::vector<Row> g_rows;      // dónde quedó cada fila en el último dibujo (píxeles de pantalla)
+float g_W = 1, g_H = 1;
+
+constexpr uint32_t rgba(uint32_t r, uint32_t g, uint32_t b, uint32_t a = 255) { return r | g << 8 | b << 16 | a << 24; }
+constexpr uint32_t kAccent = rgba(255, 190, 60);
+
+const char* label(Item it) { return it == Resolution ? "Resolution" : it == Fps ? "Frame rate" : "PLAY"; }
+
+std::string value(Item it) {
+    const auto& v = ge::g_video;
+    if (it == Resolution) {
+        int s = v.render_scale;
+        return std::to_string(s) + "x   " + std::to_string(480 * s) + "x" + std::to_string(272 * s);
+    }
+    if (it == Fps) return v.fps_unlock ? "60 FPS" : "30 FPS";
+    return "";
+}
+
+const char* describe(Item it) {
+    switch (it) {
+#ifdef __ANDROID__
+        case Resolution: return "Higher looks sharper but needs a faster phone. 1x is the original PSP size.";
+#else
+        case Resolution: return "Higher looks sharper but needs a faster GPU. 1x is the original PSP size.";
+#endif
+        case Fps: return "30 FPS matches the original PSP. 60 FPS is smoother.";
+        default: return "Your settings are saved for next time.";
+    }
+}
+
+void change(Item it, int dir) {
+    auto& v = ge::g_video;
+    if (it == Resolution) {
+        int s = v.render_scale + dir;
+        if (s < 1) s = kMaxScale; else if (s > kMaxScale) s = 1;
+        v.render_scale = s;
+        ge::backend_apply_options();
+    } else if (it == Fps) {
+        v.fps_unlock = !v.fps_unlock;
+    }
+}
+
+// Ancho del texto de la fuente de ui.cpp (5x7 en celdas de 6) para un alto h.
+float text_w(const std::string& s, float h) { return s.empty() ? 0 : (6.0f * s.size() - 1) * h / 7.0f; }
+
+void draw(ge::Pass& p, uint32_t Wi, uint32_t Hi) {
+    const float W = (float)Wi, H = (float)Hi;
+    g_W = W; g_H = H;
+    auto rect = [&](float x0, float y0, float x1, float y1, uint32_t c) { ui::overlay_rect(p, x0, y0, x1, y1, c, W, H); };
+    auto rrect = [&](float x0, float y0, float x1, float y1, float r, uint32_t c) { touch::round_rect(p, x0, y0, x1, y1, r, c, W, H); };
+    auto text = [&](const std::string& s, float cx, float cy, float h, uint32_t c) { ui::overlay_text(p, s, cx, cy, h, c, W, H); };
+    auto text_l = [&](const std::string& s, float x, float cy, float h, uint32_t c) { text(s, x + text_w(s, h) / 2, cy, h, c); };
+    // sombra suave: varias capas transparentes cada vez más grandes
+    auto shadow = [&](float x0, float y0, float x1, float y1, float r, float spread) {
+        for (int i = 3; i >= 1; i--) {
+            float g = spread * i / 3;
+            rrect(x0 - g, y0 - g + spread * 0.6f, x1 + g, y1 + g + spread * 0.6f, r + g, rgba(0, 0, 0, 34));
+        }
+    };
+
+    // ---- fondo: degradé vertical y dos manchas de luz ----
+    const int bands = 64;
+    for (int i = 0; i < bands; i++) {
+        float t = (float)i / (bands - 1);
+        rect(0, H * i / bands, W, H * (i + 1) / bands + 1,
+             rgba((uint32_t)(14 + 18 * t), (uint32_t)(18 + 30 * t), (uint32_t)(36 + 44 * t)));
+    }
+    for (int i = 0; i < 4; i++) {
+        float k = 1.0f - i * 0.2f;
+        touch::disc(p, W * 0.92f, H * 0.05f, H * 0.75f * k, rgba(255, 170, 60, 10), W, H);
+        touch::disc(p, W * 0.06f, H * 1.0f, H * 0.85f * k, rgba(70, 150, 255, 12), W, H);
+    }
+
+    // ---- título ----
+    const float th = H * 0.085f, ty = H * 0.14f;
+    text("LittleBigPlanet", W / 2 + H * 0.005f, ty + H * 0.007f, th, rgba(0, 0, 0, 110));
+    text("LittleBigPlanet", W / 2, ty, th, rgba(255, 255, 255));
+    const float sh = H * 0.026f;
+    text("N A T I V E    P O R T", W / 2, ty + th * 0.95f, sh, kAccent);
+
+    // ---- panel de opciones ----
+    const float pw = std::min(W * 0.80f, H * 1.55f), pad = H * 0.026f;
+    const float rh = H * 0.115f, gap = H * 0.018f;
+    const float px0 = (W - pw) / 2, px1 = px0 + pw, py0 = H * 0.30f;
+    const float py1 = py0 + pad * 2 + rh * 2 + gap;
+    shadow(px0, py0, px1, py1, H * 0.04f, H * 0.02f);
+    rrect(px0, py0, px1, py1, H * 0.04f, rgba(255, 255, 255, 16));
+
+    g_rows.clear();
+    float y = py0 + pad;
+    for (int i = 0; i < 2; i++) {
+        const Item it = kItems[i];
+        const bool sel = g_sel == i;
+        const float x0 = px0 + pad, x1 = px1 - pad, y1 = y + rh, cy = y + rh / 2;
+        rrect(x0, y, x1, y1, rh * 0.28f, sel ? rgba(255, 255, 255, 38) : rgba(255, 255, 255, 10));
+        if (sel) rrect(x0 + rh * 0.12f, y + rh * 0.24f, x0 + rh * 0.12f + H * 0.008f, y1 - rh * 0.24f, H * 0.004f, kAccent);
+        text_l(label(it), x0 + rh * 0.36f, cy, rh * 0.30f, sel ? rgba(255, 255, 255) : rgba(200, 208, 225));
+        // valor en una "píldora" con flechas
+        const float ch = rh * 0.66f, cw = std::max(pw * 0.38f, ch * 5);
+        const float cx1 = x1 - rh * 0.18f, cx0 = cx1 - cw;
+        rrect(cx0, cy - ch / 2, cx1, cy + ch / 2, ch / 2, rgba(0, 0, 0, sel ? 90 : 60));
+        const uint32_t ac = sel ? kAccent : rgba(130, 140, 165);
+        touch::arrow(p, cx0 + ch * 0.48f, cy, ch * 0.2f, -kPi / 2, ac, W, H);
+        touch::arrow(p, cx1 - ch * 0.48f, cy, ch * 0.2f, kPi / 2, ac, W, H);
+        text(value(it), (cx0 + cx1) / 2, cy, rh * 0.27f, rgba(255, 255, 255));
+        g_rows.push_back({it, x0, y, x1, y1, cx0, cx1});
+        y = y1 + gap;
+    }
+
+    // ---- descripción de lo elegido ----
+    const float dy = py1 + H * 0.05f;
+    text(describe(kItems[g_sel]), W / 2, dy, H * 0.024f, rgba(165, 176, 202));
+
+    // ---- botón JUGAR ----
+    {
+        const bool sel = g_sel == 2;
+        const float bw = std::min(pw * 0.42f, H * 0.7f), bh = H * 0.12f;
+        const float bx0 = (W - bw) / 2, bx1 = bx0 + bw, by0 = dy + H * 0.06f, by1 = by0 + bh;
+        shadow(bx0, by0, bx1, by1, bh / 2, H * 0.018f);
+        if (sel) rrect(bx0 - H * 0.007f, by0 - H * 0.007f, bx1 + H * 0.007f, by1 + H * 0.007f, bh / 2 + H * 0.007f, rgba(255, 255, 255, 235));
+        rrect(bx0, by0, bx1, by1, bh / 2, sel ? kAccent : rgba(214, 156, 46));
+        rrect(bx0 + bh * 0.1f, by0 + bh * 0.06f, bx1 - bh * 0.1f, by0 + bh * 0.42f, bh * 0.3f, rgba(255, 255, 255, 40));   // brillo
+        const float fh = bh * 0.36f, tw = text_w("PLAY", fh), icon = fh * 0.55f;
+        const float total = icon * 2 + fh * 0.5f + tw, lx = W / 2 - total / 2;
+        touch::arrow(p, lx + icon, (by0 + by1) / 2, icon, kPi / 2, rgba(50, 30, 0), W, H);
+        text_l("PLAY", lx + icon * 2 + fh * 0.5f, (by0 + by1) / 2, fh, rgba(50, 30, 0));
+        g_rows.push_back({Play, bx0, by0, bx1, by1, 0, 0});
+    }
+
+    // ---- ayuda ----
+#ifdef __ANDROID__
+    const char* hint = "Tap the arrows to change a setting, or use a controller";
+#else
+    const char* hint = "Up/Down: select     Left/Right: change     Enter or X: play     Esc: quit";
+#endif
+    text(hint, W / 2, H * 0.95f, H * 0.022f, rgba(115, 128, 158));
+}
+
+// Toque o clic en (x, y) píxeles de pantalla.
+void tap(float x, float y) {
+    for (size_t i = 0; i < g_rows.size(); i++) {
+        const Row& r = g_rows[i];
+        if (x < r.x0 || x > r.x1 || y < r.y0 || y > r.y1) continue;
+        g_sel = (int)i;
+        if (r.item == Play) { g_play = true; return; }
+        change(r.item, x >= r.chip_x0 && x < (r.chip_x0 + r.chip_x1) / 2 ? -1 : +1);
+        return;
+    }
+}
+
+bool on_event(const SDL_Event& e) {
+    switch (e.type) {
+        case SDL_EVENT_FINGER_DOWN:
+            if (e.tfinger.touchID != SDL_MOUSE_TOUCHID) tap(e.tfinger.x * g_W, e.tfinger.y * g_H);
+            return true;
+        case SDL_EVENT_FINGER_MOTION: case SDL_EVENT_FINGER_UP: case SDL_EVENT_FINGER_CANCELED:
+            return true;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+            if (e.button.which == SDL_TOUCH_MOUSEID || e.button.button != SDL_BUTTON_LEFT) return true;
+            SDL_Window* w = SDL_GetWindowFromID(e.button.windowID);
+            int ww = 1, wh = 1;
+            if (w) SDL_GetWindowSize(w, &ww, &wh);
+            tap(e.button.x / std::max(ww, 1) * g_W, e.button.y / std::max(wh, 1) * g_H);
+            return true;
+        }
+        case SDL_EVENT_KEY_DOWN:
+            if (e.key.scancode == SDL_SCANCODE_ESCAPE) { LOGI("launcher", "salida desde el menú"); std::exit(0); }
+            return false;
+        default: return false;
+    }
+}
+
+} // namespace
+
+void run() {
+    if (!ge::backend_active()) return;
+    g_sel = kCount - 1;   // "PLAY" ya elegido: con un botón se arranca
+    g_play = false;
+
+    auto prev_overlay = ge::g_screen_overlay;
+    ge::g_screen_overlay = draw;
+    ge::g_event_hook = on_event;
+    LOGI("launcher", "menú de inicio");
+
+    // Lo que esté apretado al abrir (p. ej. Enter del lanzador) no cuenta hasta soltarlo.
+    uint32_t prev = ~0u;
+    uint64_t hold_ms = 0;
+    while (!g_play) {
+        ge::backend_present(0x04000000u, 512, 3);   // VRAM vacía (negra) + el menú encima
+        if (!ge::g_video.vsync) SDL_Delay(8);
+        uint32_t b = input::buttons();
+        uint16_t a = input::analog();
+        const int ax = (a & 0xFF) - 128, ay = (a >> 8) - 128;
+        if (ay < -80) b |= kUp;
+        if (ay > 80) b |= kDown;
+        if (ax < -80) b |= kLeft;
+        if (ax > 80) b |= kRight;
+        if (prev == ~0u) { prev = b; continue; }
+        const uint64_t now = SDL_GetTicks();
+        uint32_t pressed = b & ~prev;
+        // repetición al mantener la cruceta
+        const uint32_t dirs = b & (kUp | kDown | kLeft | kRight);
+        if (dirs && (pressed & dirs)) hold_ms = now + 400;
+        else if (dirs && now >= hold_ms) { pressed |= dirs; hold_ms = now + 110; }
+        prev = b;
+        if (pressed & kUp) g_sel = (g_sel + kCount - 1) % kCount;
+        if (pressed & kDown) g_sel = (g_sel + 1) % kCount;
+        const Item it = kItems[g_sel];
+        if (pressed & kLeft) change(it, -1);
+        if (pressed & kRight) change(it, +1);
+        if (pressed & kStart) g_play = true;
+        if (pressed & kCross) { if (it == Play) g_play = true; else change(it, +1); }
+    }
+
+    ge::g_event_hook = nullptr;
+    ge::g_screen_overlay = prev_overlay;
+    ge::config_save();
+    LOGI("launcher", "jugar: %dx, %d fps", ge::g_video.render_scale, ge::g_video.fps_unlock ? 60 : 30);
+}
+
+}

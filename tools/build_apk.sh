@@ -1,0 +1,68 @@
+#!/bin/sh
+# Arma la APK de prueba sin Gradle: compila el runtime para arm64 (CMake + NDK), el Java de SDL3 y
+# de android/ (javac + d8), los recursos (aapt2), suma las .so y la firma con una clave de depuración.
+# Uso: tools/build_apk.sh      Resultado: build/LBP-Port.apk
+# Necesita: tools/build_ffmpeg_android.sh corrido antes, y el código generado en generated/.
+set -e
+cd "$(dirname "$0")/.."
+ROOT="$(pwd)"
+SDK="${ANDROID_SDK_ROOT:-$LOCALAPPDATA/Android/Sdk}"
+NDK="$(ls -d "$SDK"/ndk/* | sort | tail -1)"
+BT="$(ls -d "$SDK"/build-tools/* | sort | tail -1)"
+PLAT="$(ls -d "$SDK"/platforms/android-* | sort -V | tail -1)"
+JDK="${JAVA_HOME:-$(ls -d "/c/Program Files/Microsoft"/jdk-17* 2>/dev/null | tail -1)}"
+export PATH="$JDK/bin:$PATH"
+ANDROID_JAR="$PLAT/android.jar"
+TC="$NDK/toolchains/llvm/prebuilt/windows-x86_64/bin"
+SDL_JAVA=third_party/SDL3-3.4.22-src/android-project/app/src/main/java
+OUT=build/apk
+win() { (cd "$(dirname "$1")" && echo "$(pwd -W 2>/dev/null || pwd)/$(basename "$1")"); }
+
+echo "== 1/6 nativo (arm64-v8a)"
+mkdir -p build/android
+if [ ! -f build/android/build.ninja ]; then
+  cmake -S runtime -B build/android -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_TOOLCHAIN_FILE="$(win "$NDK/build/cmake/android.toolchain.cmake")" \
+    -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 > /dev/null
+fi
+cmake --build build/android
+
+echo "== 2/6 java"
+rm -rf "$OUT" && mkdir -p "$OUT/classes" "$OUT/dex" "$OUT/stage/lib/arm64-v8a"
+find "$SDL_JAVA" android/java -name '*.java' > "$OUT/sources.txt"
+javac -nowarn -encoding UTF-8 -source 8 -target 8 -Xlint:-options -bootclasspath "$(win "$ANDROID_JAR")" \
+  -d "$OUT/classes" @"$OUT/sources.txt"
+
+echo "== 3/6 dex"
+"$BT/d8.bat" --release --min-api 26 --lib "$(win "$ANDROID_JAR")" --output "$OUT/dex" $(find "$OUT/classes" -name '*.class')
+
+echo "== 4/6 recursos y manifiesto"
+"$BT/aapt2.exe" compile --dir android/res -o "$OUT/res.zip"
+# android/res-local/ (opcional, fuera del repo): recursos personales que reemplazan a los de android/res
+OVERLAY=""
+if [ -d android/res-local ]; then
+  "$BT/aapt2.exe" compile --dir android/res-local -o "$OUT/res-local.zip"
+  OVERLAY="--auto-add-overlay -R $OUT/res-local.zip"
+  echo "   (con recursos personales de android/res-local)"
+fi
+"$BT/aapt2.exe" link -I "$(win "$ANDROID_JAR")" --manifest android/AndroidManifest.xml \
+  --min-sdk-version 26 --target-sdk-version 35 -o "$OUT/unsigned.apk" "$OUT/res.zip" $OVERLAY
+
+echo "== 5/6 bibliotecas y código"
+"$TC/llvm-strip.exe" --strip-debug -o "$OUT/stage/lib/arm64-v8a/libmain.so" build/android/libmain.so
+"$TC/llvm-strip.exe" --strip-debug -o "$OUT/stage/lib/arm64-v8a/libSDL3.so" build/android/SDL3/libSDL3.so
+cp "$OUT/dex/classes.dex" "$OUT/stage/"
+# las .so van comprimidas y Android las extrae al instalar (extractNativeLibs=true)
+(cd "$OUT/stage" && "$BT/aapt.exe" add ../unsigned.apk classes.dex lib/arm64-v8a/libSDL3.so lib/arm64-v8a/libmain.so > /dev/null)
+
+echo "== 6/6 alineado y firma"
+"$BT/zipalign.exe" -P 16 -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
+KS=build/debug.keystore
+if [ ! -f "$KS" ]; then
+  keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias lbp -keyalg RSA -keysize 2048 \
+    -validity 10000 -dname "CN=LBP Port (debug)" > /dev/null 2>&1
+fi
+"$BT/apksigner.bat" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android --out build/LBP-Port.apk "$OUT/aligned.apk"
+"$BT/apksigner.bat" verify build/LBP-Port.apk
+ls -la build/LBP-Port.apk
+echo "APK lista: build/LBP-Port.apk"
