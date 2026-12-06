@@ -16,6 +16,7 @@ struct Stream {
     SDL_AudioStream* s = nullptr;
     FILE* wav = nullptr;
     uint32_t wav_bytes = 0;
+    bool draining = false;   // cerrado por el juego: se destruye cuando termina de sonar lo encolado
 };
 SDL_AudioDeviceID g_dev = 0;
 Stream g_st[16];
@@ -57,6 +58,7 @@ void shutdown() {
 bool active() { return g_dev != 0; }
 
 int open(int rate, const char* name) {
+    pump();
     for (int i = 0; i < 16; i++) {
         Stream& st = g_st[i];
         if (st.used) continue;
@@ -78,12 +80,26 @@ int open(int rate, const char* name) {
     return -1;
 }
 
-void close(int id) {
-    if (id < 0 || id >= 16 || !g_st[id].used) return;
-    Stream& st = g_st[id];
+static void destroy(Stream& st) {
     if (st.s) SDL_DestroyAudioStream(st.s);  // también lo desata del dispositivo
     wav_close(st);
     st = Stream{};
+}
+
+// Destruye los streams cerrados que ya terminaron de sonar.
+void pump() {
+    for (Stream& st : g_st)
+        if (st.used && st.draining && (!st.s || SDL_GetAudioStreamQueued(st.s) <= 0)) destroy(st);
+}
+
+// Como en el hardware, lo que ya estaba encolado termina de sonar (si no, se perdía el final de
+// cada frase de los videos: el colchón más el último buffer, hasta ~0,14 s).
+void close(int id) {
+    if (id < 0 || id >= 16 || !g_st[id].used || g_st[id].draining) return;
+    Stream& st = g_st[id];
+    wav_close(st);
+    if (st.s && SDL_GetAudioStreamQueued(st.s) > 0) { SDL_FlushAudioStream(st.s); st.draining = true; return; }
+    destroy(st);
 }
 
 void push(int id, const int16_t* stereo, uint32_t frames) {

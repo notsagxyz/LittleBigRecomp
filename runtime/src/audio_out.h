@@ -19,6 +19,8 @@ void close(int id);
 void push(int id, const int16_t* stereo, uint32_t frames);
 // Cuadros que todavía no llegaron al dispositivo.
 uint32_t queued(int id);
+// Libera los streams cerrados que ya terminaron de sonar (se llama una vez por cuadro).
+void pump();
 
 }
 
