@@ -88,9 +88,7 @@ static void apply_fps_patch(bool on) {
     LOGI("display", "paso fijo = 1/%d s", on ? 60 : 30);
 }
 
-// Durante un video Bink (canal Output2 reservado) se vuelve a 30: el juego avanza el video un cuadro
-// por cuadro propio (f_0895AF70), así que a 60 el video y la voz del narrador se cortaban a la mitad.
-bool fps60_active() { return ge::g_video.fps_unlock && !audio_out2_reserved(); }
+bool fps60_active() { return ge::g_video.fps_unlock; }
 static void sceDisplayWaitVblankStart(PspCtx* c) {
     bool unlock = fps60_active();
     apply_fps_patch(unlock);

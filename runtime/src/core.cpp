@@ -419,12 +419,24 @@ constexpr uint32_t kJumpBoostK = 0x08BB1FD8u, kJumpBoostField = 0x8Cu;
 float g_jump_boost_k = 0;
 uint32_t g_watch = 0, g_watch_val = 0, g_watch_prev = 0; int g_watch_logs = 0;
 
+// Videos Bink a 60 fps: f_0895AF70 (una vez por cuadro del juego, desde f_089E87F4) avanza el video un
+// cuadro por llamada. A 60 el video corría al doble y el juego lo cerraba a la mitad (cortando la voz
+// del narrador). Se deja pasar la llamada solo si el cuadro real del video (+0xC del estado Bink) va
+// atrasado respecto del reloj; si no, recibe un objeto falso con +0xAD != 0 y sale sin hacer nada.
+constexpr uint32_t kVideoUpdate = 0x0895AF70u, kBinkHandle = 0x08BE97F8u;
+uint32_t g_video_dummy = 0, g_video_handle = 0, g_video_f0 = 0;
+uint64_t g_video_t0 = 0;
+
 }
 
 namespace rt {
 void hooks_init() {
     memcpy(&g_jump_boost_k, ptr(kJumpBoostK), 4);
     psp_hook[hook_idx(0x0891013Cu)] = 1;
+    g_video_dummy = mem_alloc(0x100, 1, 0);
+    memset(ptr(g_video_dummy), 0, 0x100);
+    *ptr(g_video_dummy + 0xAD) = 1;
+    psp_hook[hook_idx(kVideoUpdate)] = 1;
 }
 }
 
@@ -434,6 +446,21 @@ extern "C" void rt_func_hook(PspCtx* c, uint32_t a) {
         float k = rt::fps60_active() ? g_jump_boost_k * 0.5f : g_jump_boost_k;
         uint32_t b; memcpy(&b, &k, 4);
         w32(c->r[4] + kJumpBoostField, b);
+        break;
+    }
+    case kVideoUpdate: {   // avance del video Bink (a0 = gestor de video)
+        uint32_t bink = r32(kBinkHandle);
+        if (!bink || !rt::ge::g_video.fps_unlock) break;
+        uint32_t cur = r32(bink + 12), rate = r32(bink + 20), div = r32(bink + 24);
+        uint64_t now = rt::now_us();
+        if (bink != g_video_handle || cur < g_video_f0) {
+            g_video_handle = bink; g_video_t0 = now; g_video_f0 = cur;
+            LOGI("video", "video %08X: %u cuadros, desde el cuadro %u, %.2f fps (avance al ritmo del reloj)", bink, r32(bink + 8), cur, div ? (double)rate / div : 0.0);
+        }
+        if (!rate || !div) break;
+        // cuadros que el video ya debería haber avanzado según el reloj (29,97 por segundo)
+        uint64_t due = (now - g_video_t0) * rate / ((uint64_t)div * 1000000u);
+        if ((uint64_t)(cur - g_video_f0) > due) c->r[4] = g_video_dummy;   // va adelantado: este cuadro no avanza
         break;
     }
     default: break;
