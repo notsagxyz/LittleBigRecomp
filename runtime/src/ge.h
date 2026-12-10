@@ -60,6 +60,9 @@ struct Texture {
     uint32_t id = 0;        // identificador estable para el backend
     uint64_t version = 0;   // se incrementa cuando cambia el contenido
     uint64_t pass_serial = 0; // último pase que la usó (si cambia dentro del pase, se corta el pase)
+    uint64_t hash_frame = ~0ull; // cuadro en que se calculó el hash completo (dentro del mismo cuadro alcanza con muestras)
+    uint64_t sample = 0;         // hash de muestras del contenido al calcular el hash completo
+    uint64_t data_hash = 0;      // hash completo de los datos (sin la CLUT)
     uint64_t miss_frame = 0;   // backend: último cuadro en que esta dirección trajo contenido nuevo
     uint32_t miss_streak = 0;  // cuadros seguidos con contenido nuevo (>= 3: video, va sin caché)
     void* backend = nullptr;
@@ -121,6 +124,7 @@ void flush();                                // envía el pase actual al backend
 void present(uint32_t fb, uint32_t stride, uint32_t fmt);
 void trace_next_frame(int frames = 1);   // F9/F12: 1 cuadro; F10: secuencia (ge_trace_NNN.txt + .png + texturas)
 uint64_t prims_total();
+extern uint64_t g_prof_tex_us;   // medición: tiempo buscando/convirtiendo texturas (µs reales)
 uint32_t gpu_rel(uint32_t data);             // gpu.cpp: dirección relativa con BASE + OFFSET
 
 // ---- Utilidades ----

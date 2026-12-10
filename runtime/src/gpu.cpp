@@ -38,7 +38,14 @@ static bool valid_addr(uint32_t a) {
 
 static const bool g_ge_off = getenv("LBP_GE_OFF") != nullptr;   // diagnóstico: recorre listas sin dibujar
 
+static void run_impl(List& l);
+static uint64_t g_prof_ge_us = 0;   // medición: tiempo traduciendo listas del GE a Vulkan (µs reales)
 static void run(List& l) {
+    auto t0 = std::chrono::steady_clock::now();
+    run_impl(l);
+    g_prof_ge_us += (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+}
+static void run_impl(List& l) {
     while (!l.done) {
         if (l.stall && (l.pc & 0x0FFFFFFF) == (l.stall & 0x0FFFFFFF)) return;
         if (!valid_addr(l.pc)) { LOGE("ge", "lista %d: pc inválido 0x%08X, se aborta", l.id, l.pc); l.done = true; return; }
@@ -136,6 +143,7 @@ static void write_bmp(const std::string& path, uint32_t fb, uint32_t stride, uin
     fwrite(h, 1, 54, f); fwrite(px.data(), 1, px.size(), f); fclose(f);
 }
 
+static uint64_t g_pf_prev_idle = 0, g_pf_prev_present = 0;   // para el trabajo por cuadro (se reponen al reiniciar los contadores)
 void on_flip(uint32_t fb, uint32_t width, uint32_t fmt, uint64_t n) {
     static uint64_t last_us = 0;
     static const bool dump = getenv("LBP_DUMP_FRAMES") != nullptr;
@@ -158,15 +166,30 @@ void on_flip(uint32_t fb, uint32_t width, uint32_t fmt, uint64_t n) {
     if (n % 600 == 0 && rt::g_log_level >= rt::Lv::Debug) { rt::k::dump_threads(); rt::hle_dump_calls(); }
     rt::audio_out2_check();
     rt::census_tick();
+    {
+        // Trabajo real del cuadro (sin la espera ociosa ni presentar, que espera el vsync) → Android
+        static uint64_t prev_us = 0;
+        uint64_t& prev_idle = g_pf_prev_idle; uint64_t& prev_present = g_pf_prev_present;
+        uint64_t t = now_us(), idle = g_prof_idle_us, pres = g_prof_present_us;
+        if (prev_us && idle >= prev_idle && pres >= prev_present) {
+            uint64_t span = t - prev_us, wait = (idle - prev_idle) + (pres - prev_present);
+            rt::perf_frame(span > wait ? span - wait : 0, ge::g_video.fps_unlock ? 16667 : 33333);
+        }
+        prev_us = t; prev_idle = idle; prev_present = pres;
+    }
     if (n % 60 == 0) {
         uint64_t now = now_us();
         double fps = last_us ? 60e6 / (double)(now - last_us) : 0;
+        uint64_t last_span_us = last_us ? now - last_us : 0;
         last_us = now;
         // ocioso = el planificador no tenía nada que correr; presentar = acquire/submit/present (vsync)
-        LOGI("display", "flip %llu fb=0x%08X fmt=%u  %.1f fps  listas=%llu prims=%llu  ocioso %.1f ms/cuadro  presentar %.1f ms/cuadro",
+        // juego = el resto (código del juego recompilado, HLE, audio)
+        double ms = last_span_us / 60e3;
+        LOGI("display", "flip %llu fb=0x%08X fmt=%u  %.1f fps  listas=%llu prims=%llu  ocioso %.1f  presentar %.1f  GE %.1f (texturas %.1f)  juego %.1f ms/cuadro  cpu %d",
              (unsigned long long)n, fb, fmt, fps, (unsigned long long)g_lists_total, (unsigned long long)g_prims,
-             g_prof_idle_us / 60e3, g_prof_present_us / 60e3);
-        g_prof_idle_us = g_prof_present_us = 0;
+             g_prof_idle_us / 60e3, g_prof_present_us / 60e3, g_prof_ge_us / 60e3, rt::ge::g_prof_tex_us / 60e3,
+             ms - (g_prof_idle_us + g_prof_present_us + g_prof_ge_us) / 60e3, rt::perf_cpu());
+        g_prof_idle_us = g_prof_present_us = g_prof_ge_us = 0; rt::ge::g_prof_tex_us = 0; g_pf_prev_idle = g_pf_prev_present = 0;
     }
 }
 

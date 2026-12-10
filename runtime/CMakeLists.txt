@@ -43,7 +43,7 @@ endforeach()
 set(RUNTIME_SOURCES
   src/main.cpp src/core.cpp src/kernel.cpp src/hle.cpp src/hle_sys.cpp
   src/hle_io.cpp src/hle_audio.cpp src/gpu.cpp src/nid_names.cpp src/overrides.cpp
-  src/ge_state.cpp src/vk_backend.cpp src/config.cpp src/ui.cpp src/hle_savedata.cpp src/hle_sas.cpp src/hle_atrac.cpp src/audio_sdl.cpp src/input.cpp src/video_skip.cpp src/touch.cpp src/launcher.cpp src/eboot.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/volk/volk.c
+  src/ge_state.cpp src/vk_backend.cpp src/config.cpp src/ui.cpp src/hle_savedata.cpp src/hle_sas.cpp src/hle_atrac.cpp src/audio_sdl.cpp src/input.cpp src/video_skip.cpp src/touch.cpp src/launcher.cpp src/eboot.cpp src/perf_hint.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/volk/volk.c
   ${SHADER_INCS})
 
 if(ANDROID)

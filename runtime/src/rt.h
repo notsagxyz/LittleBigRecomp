@@ -45,6 +45,8 @@ void call_psp(PspCtx* c, uint32_t addr); // llama una función PSP con el contex
 
 // ---------- Tiempo ----------
 extern uint64_t g_prof_idle_us, g_prof_present_us;   // medición: espera ociosa del planificador y tiempo en presentar (µs reales)
+void perf_frame(uint64_t work_us, uint64_t target_us);   // Android: avisa al sistema cuánto trabajo llevó el cuadro (ADPF)
+int perf_cpu();                                          // núcleo en el que corre el hilo (-1 fuera de Android)
 bool fps60_active();     // 60 fps en efecto ahora
 uint64_t now_us(); // reloj virtual del sistema en microsegundos (acelerado en avance rápido)
 uint64_t real_us(); // reloj real

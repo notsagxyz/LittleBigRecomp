@@ -6,6 +6,7 @@
 // es idéntico en PC y Android, y el resultado es fácil de verificar.
 #include "ge.h"
 #include "ui.h"
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
@@ -274,11 +275,25 @@ static Texture* get_texture() {
     if (fmt >= 8) bytes = (uint32_t)(((w + 3) / 4) * ((h + 3) / 4) * (fmt == 8 ? 8 : 16));
     const uint8_t* src = ptr(addr);
     uint64_t key = ((uint64_t)addr << 32) ^ ((uint64_t)fmt << 24) ^ ((uint64_t)w << 12) ^ (uint64_t)h ^ ((uint64_t)bw << 40) ^ ((uint64_t)swz << 63);
-    uint64_t hsh = fnv(src, bytes);
-    if (fmt >= 4 && fmt <= 7) hsh = fnv(g_clut, sizeof g_clut, hsh ^ R[0xC5]);
     auto& slot = g_tex[key];
     if (!slot) { slot = std::make_unique<Texture>(); slot->id = g_tex_next_id++; }
     Texture* t = slot.get();
+    // El hash completo de los datos se calcula una vez por cuadro: antes se recorría la textura entera en
+    // cada dibujo que la usaba (lo más caro de traducir un cuadro en el teléfono). Dentro del mismo cuadro
+    // se verifican 32 muestras de 8 bytes repartidas por el contenido, por si la CPU la cambió entre dibujos.
+    auto sample_hash = [&]() {
+        uint64_t s = 1469598103934665603ull;
+        if (bytes >= 8) for (uint32_t i = 0; i < 32; i++) { uint64_t v; memcpy(&v, src + (uint64_t)(bytes - 8) * i / 31, 8); s = (s ^ v) * 1099511628211ull; }
+        return s;
+    };
+    uint64_t smp = sample_hash();
+    if (t->hash_frame != g_frame || t->sample != smp) {
+        t->data_hash = fnv(src, bytes);
+        t->hash_frame = g_frame;
+        t->sample = smp;
+    }
+    uint64_t hsh = t->data_hash;
+    if (fmt >= 4 && fmt <= 7) hsh = fnv(g_clut, sizeof g_clut, hsh ^ R[0xC5]);
     if (t->hash == hsh && t->w == (uint32_t)w && t->h == (uint32_t)h) return t;
     if (t->pass_serial == g_pass_serial) flush();   // el pase en curso usa el contenido viejo
     t->hash = hsh; t->w = w; t->h = h; t->version++;
@@ -396,7 +411,9 @@ static void do_prim(uint32_t data) {
     const bool clear = R[0xD3] & 1;
     const bool texen = (R[0x1E] & 1) && !clear;
     const bool lighting = (R[0x17] & 1) && !through && f.nrm;
+    auto tt0 = std::chrono::steady_clock::now();
     Texture* tex = texen ? get_texture() : nullptr;
+    g_prof_tex_us += (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - tt0).count();
     if (tex) tex->pass_serial = g_pass_serial;
     float tw = tex ? (float)tex->w : 1, th = tex ? (float)tex->h : 1;
 
@@ -680,5 +697,6 @@ void present(uint32_t fb, uint32_t stride, uint32_t fmt) {
 }
 
 uint64_t prims_total() { return g_prims_total; }
+uint64_t g_prof_tex_us = 0;
 
 } // namespace rt::ge
