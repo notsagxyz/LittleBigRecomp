@@ -87,6 +87,9 @@ void io_set_memstick_dir(const std::string& dir);
 int skip_videos();       // "saltar video" (Esc): devuelve cuántos videos había en reproducción
 uint32_t find_video();   // dirección del estado del primer video Bink en reproducción (0 si no hay)
 void video_watch_start(uint32_t addr);   // diagnóstico (LBP_WATCH_VIDEO): quién avanza el cuadro del video
+void census_start();     // F7: cuenta las funciones que corren durante 3 s (census_<fps>_<n>.txt)
+void census_tick();      // una vez por cuadro
+void joints_dump();      // F8: vuelca las uniones del mundo físico (joints_<fps>_<n>.txt)
 
 // Utilidades de argumentos/retorno para handlers HLE
 inline uint32_t A(PspCtx* c, int i) { return c->r[4 + i]; }

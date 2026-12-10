@@ -2,6 +2,7 @@
 #include "rt.h"
 #include "kernel.h"
 #include "ge.h"
+#include "ui.h"
 #include <cstdarg>
 #include <cstdlib>
 #include <chrono>
@@ -418,12 +419,28 @@ constexpr uint32_t hook_idx(uint32_t a) { return ((a - 0x08800000u) >> 2) & 0xFF
 constexpr uint32_t kJumpBoostK = 0x08BB1FD8u, kJumpBoostField = 0x8Cu;
 float g_jump_boost_k = 0;
 uint32_t g_watch = 0, g_watch_val = 0, g_watch_prev = 0; int g_watch_logs = 0;
+std::vector<uint32_t> g_census;   // censo de funciones (F7), ver census_start
+bool g_census_on = false;
 
 // Videos Bink a 60 fps: f_0895AF70 (una vez por cuadro del juego, desde f_089E87F4) avanza el video un
 // cuadro por llamada. A 60 el video corría al doble y el juego lo cerraba a la mitad (cortando la voz
 // del narrador). Se deja pasar la llamada solo si el cuadro real del video (+0xC del estado Bink) va
 // atrasado respecto del reloj; si no, recibe un objeto falso con +0xAD != 0 y sale sin hacer nada.
 constexpr uint32_t kVideoUpdate = 0x0895AF70u, kBinkHandle = 0x08BE97F8u;
+
+// Resortes de las uniones a 60 fps: al preparar cada unión (f_08A0938C, f_08A097BC) el juego guarda en +0x94
+// el exceso de estiramiento multiplicado por 8 (constante en 0x08BA9EE4). Ese empuje se aplica una vez por
+// cuadro, así que a 60 el resorte corregía el doble por segundo: el exceso en reposo quedaba a la mitad y las
+// teclas de piano se hundían la mitad y no sonaban. A 60 esas dos funciones ven 4; el resto de las que usan la
+// constante (0x088288BC, 0x088299DC, 0x0882BCF0, 0x08908960) siguen viendo 8.
+constexpr uint32_t kJointGain = 0x08BA9EE4u;
+constexpr uint32_t kJointPrep[] = {0x08A0938Cu, 0x08A097BCu};
+constexpr uint32_t kJointGainOthers[] = {0x088288BCu, 0x088299DCu, 0x0882BCF0u, 0x08908960u};
+void set_joint_gain(float v) { uint32_t b; memcpy(&b, &v, 4); w32(kJointGain, b); }
+void arm_joint_hooks() {
+    for (uint32_t a : kJointPrep) psp_hook[hook_idx(a)] = 1;
+    for (uint32_t a : kJointGainOthers) psp_hook[hook_idx(a)] = 1;
+}
 uint32_t g_video_dummy = 0, g_video_handle = 0, g_video_f0 = 0;
 uint64_t g_video_t0 = 0;
 
@@ -437,10 +454,12 @@ void hooks_init() {
     memset(ptr(g_video_dummy), 0, 0x100);
     *ptr(g_video_dummy + 0xAD) = 1;
     psp_hook[hook_idx(kVideoUpdate)] = 1;
+    arm_joint_hooks();
 }
 }
 
 extern "C" void rt_func_hook(PspCtx* c, uint32_t a) {
+    if (g_census_on) g_census[hook_idx(a)]++;
     switch (a) {
     case 0x0891013Cu: {   // impulso del salto sostenido (a0 = objeto)
         float k = rt::fps60_active() ? g_jump_boost_k * 0.5f : g_jump_boost_k;
@@ -448,6 +467,12 @@ extern "C" void rt_func_hook(PspCtx* c, uint32_t a) {
         w32(c->r[4] + kJumpBoostField, b);
         break;
     }
+    case 0x08A0938Cu: case 0x08A097BCu:   // preparar unión: ganancia del resorte según los fps
+        set_joint_gain(rt::fps60_active() ? 4.0f : 8.0f);
+        break;
+    case 0x088288BCu: case 0x088299DCu: case 0x0882BCF0u: case 0x08908960u:
+        set_joint_gain(8.0f);
+        break;
     case kVideoUpdate: {   // avance del video Bink (a0 = gestor de video)
         uint32_t bink = r32(kBinkHandle);
         if (!bink || !rt::ge::g_video.fps_unlock) break;
@@ -483,4 +508,89 @@ void rt::video_watch_start(uint32_t addr) {
     g_watch = addr + 12; g_watch_val = r32(g_watch); g_watch_logs = 0;
     memset(psp_hook, 1, sizeof psp_hook);
     LOGI("watch", "observando el cuadro del video en %08X (vale %u)", addr, g_watch_val);
+}
+
+// ---- Censo de funciones (F7): durante 3 s cuenta cuántas veces se entra a cada función del juego y lo
+// guarda en census_<fps>_<n>.txt. Sirve para comparar 30 y 60 fps haciendo lo mismo (qué corre en uno y no en el otro).
+namespace {
+
+
+uint64_t g_census_end = 0;
+int g_census_n = 0;
+void restore_hooks() {
+    memset(psp_hook, 0, sizeof psp_hook);
+    psp_hook[hook_idx(0x0891013Cu)] = 1;
+    psp_hook[hook_idx(kVideoUpdate)] = 1;
+    arm_joint_hooks();
+}
+}
+
+void rt::census_start() {
+    if (g_census_on) return;
+    g_census.assign(1u << 20, 0);
+    memset(psp_hook, 1, sizeof psp_hook);
+    g_census_on = true;
+    g_census_end = now_us() + 5000000;
+    LOGI("censo", "grabando 5 s (%d fps)", fps60_active() ? 60 : 30);
+    ui::toast_text(std::string("Grabando 5 s a ") + (fps60_active() ? "60" : "30") + " fps...");
+}
+
+void rt::census_tick() {
+    if (!g_census_on || now_us() < g_census_end) return;
+    g_census_on = false;
+    restore_hooks();
+    char name[64];
+    snprintf(name, sizeof name, "census_%d_%d.txt", fps60_active() ? 60 : 30, ++g_census_n);
+    if (FILE* f = fopen(name, "w")) {
+        for (uint32_t i = 0; i < g_census.size(); i++)
+            if (g_census[i]) fprintf(f, "%08X %u\n", 0x08800000u + i * 4, g_census[i]);
+        fclose(f);
+    }
+    LOGI("censo", "guardado %s", name);
+    ui::toast_text(std::string("Guardado: ") + name);
+}
+
+// ---- Volcado de uniones (F8): guarda cada unión del mundo físico (listas en mundo+0x2010, 4 de 0xC bytes:
+// +4 inicio, +8 fin de un arreglo de punteros) con sus campos y los de sus dos cuerpos, en joints_<fps>_<n>.txt.
+void rt::joints_dump() {
+    static int n = 0;
+    const uint32_t world = 0x08BED610u;
+    char name[64];
+    snprintf(name, sizeof name, "joints_%d_%d.txt", fps60_active() ? 60 : 30, ++n);
+    FILE* f = fopen(name, "w");
+    if (!f) return;
+    auto dumpf = [&](uint32_t base, uint32_t from, uint32_t to) {
+        for (uint32_t o = from; o < to; o += 4) { uint32_t u = r32(base + o); float x; memcpy(&x, &u, 4);
+            if (u > 0x08800000u && u < 0x0A000000u) fprintf(f, " %02X=p%08X", o, u); else fprintf(f, " %02X=%g", o, x); }
+    };
+    int count = 0;
+    for (int l = 0; l < 4; l++) {
+        uint32_t b = r32(world + 0x2010 + l * 12 + 4), e = r32(world + 0x2010 + l * 12 + 8);
+        if (!b || e < b || e - b > 0x4000) continue;
+        for (uint32_t p = b; p < e; p += 4) {
+            uint32_t j = r32(p);
+            if (!j) continue;
+            fprintf(f, "J lista%d %08X vt=%08X:", l, j, r32(j));
+            dumpf(j, 4, 0xB8);
+            fprintf(f, "\n");
+            for (int k = 1; k <= 2; k++) { uint32_t body = r32(j + 4 * k);
+                if (body < 0x08800000u || body >= 0x0A000000u) continue;
+                fprintf(f, "  B%d %08X:", k, body); dumpf(body, 0, 0x100); fprintf(f, "\n"); }
+            count++;
+        }
+    }
+    // Contactos activos: arreglo en mundo+0x571C (0xB0 bytes cada uno), cantidad en mundo+0x2820.
+    {
+        uint32_t arr = r32(world + 0x571C), cnt = r32(world + 0x2820);
+        if (arr && cnt < 4096) for (uint32_t i = 0; i < cnt; i++) {
+            uint32_t ct = arr + i * 0xB0;
+            fprintf(f, "C %u A=%08X B=%08X:", i, r32(ct + 4), r32(ct + 8));
+            dumpf(ct, 0x0C, 0xB0);
+            fprintf(f, "\n");
+        }
+        fprintf(f, "contactos %u\n", cnt);
+    }
+    fclose(f);
+    LOGI("uniones", "guardado %s (%d uniones)", name, count);
+    ui::toast_text(std::string("Guardado: ") + name);
 }

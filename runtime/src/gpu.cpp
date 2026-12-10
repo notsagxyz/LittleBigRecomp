@@ -157,6 +157,7 @@ void on_flip(uint32_t fb, uint32_t width, uint32_t fmt, uint64_t n) {
     // los videos, así que solo con --log debug.
     if (n % 600 == 0 && rt::g_log_level >= rt::Lv::Debug) { rt::k::dump_threads(); rt::hle_dump_calls(); }
     rt::audio_out2_check();
+    rt::census_tick();
     if (n % 60 == 0) {
         uint64_t now = now_us();
         double fps = last_us ? 60e6 / (double)(now - last_us) : 0;

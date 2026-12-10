@@ -960,8 +960,10 @@ void backend_pump_events() {
                     case SDL_SCANCODE_F2: g_video.render_scale++; backend_apply_options(); break;
                     case SDL_SCANCODE_F3: g_video.linear_present = !g_video.linear_present; backend_apply_options(); break;
                     case SDL_SCANCODE_F4: g_video.vsync = !g_video.vsync; backend_apply_options(); break;
-                    case SDL_SCANCODE_F5: g_video.fps_unlock = !g_video.fps_unlock; update_title(); config_save(); LOGI("vk", "fps: %s", g_video.fps_unlock ? "60 (sin tope)" : "30 (original)"); break;
+                    case SDL_SCANCODE_5: case SDL_SCANCODE_F5: g_video.fps_unlock = !g_video.fps_unlock; update_title(); config_save(); LOGI("vk", "fps: %s", g_video.fps_unlock ? "60 (sin tope)" : "30 (original)"); break;
                     case SDL_SCANCODE_F11: g_video.fullscreen = !g_video.fullscreen; backend_apply_options(); break;
+                    case SDL_SCANCODE_7: case SDL_SCANCODE_F7: rt::census_start(); break;   // censo de funciones (3 s)
+                    case SDL_SCANCODE_8: case SDL_SCANCODE_F8: rt::joints_dump(); break;    // uniones del mundo físico
                     // F9 y F12: captura + trazado del cuadro (ge_trace_NNN.png/.txt y sus texturas)
                     case SDL_SCANCODE_F9: case SDL_SCANCODE_F12:
                         trace_next_frame(); LOGI("ge", "captura con trazado del próximo cuadro"); break;
