@@ -964,6 +964,7 @@ void backend_pump_events() {
                     case SDL_SCANCODE_F11: g_video.fullscreen = !g_video.fullscreen; backend_apply_options(); break;
                     case SDL_SCANCODE_7: case SDL_SCANCODE_F7: rt::census_start(); break;   // censo de funciones (3 s)
                     case SDL_SCANCODE_8: case SDL_SCANCODE_F8: rt::joints_dump(); break;    // uniones del mundo físico
+                    case SDL_SCANCODE_9: rt::joint_gain_cycle(); break;   // ganancia de los resortes a 60 (prueba)
                     // F9 y F12: captura + trazado del cuadro (ge_trace_NNN.png/.txt y sus texturas)
                     case SDL_SCANCODE_F9: case SDL_SCANCODE_F12:
                         trace_next_frame(); LOGI("ge", "captura con trazado del próximo cuadro"); break;

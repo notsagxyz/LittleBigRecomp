@@ -90,6 +90,8 @@ void video_watch_start(uint32_t addr);   // diagnóstico (LBP_WATCH_VIDEO): qui�
 void census_start();     // F7: cuenta las funciones que corren durante 3 s (census_<fps>_<n>.txt)
 void census_tick();      // una vez por cuadro
 void joints_dump();      // F8: vuelca las uniones del mundo físico (joints_<fps>_<n>.txt)
+extern float g_joint_gain60;   // ganancia de los resortes a 60 fps (8/√2)
+void joint_gain_cycle();       // tecla 9: prueba otras ganancias
 
 // Utilidades de argumentos/retorno para handlers HLE
 inline uint32_t A(PspCtx* c, int i) { return c->r[4 + i]; }

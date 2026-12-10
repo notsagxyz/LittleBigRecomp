@@ -431,11 +431,23 @@ constexpr uint32_t kVideoUpdate = 0x0895AF70u, kBinkHandle = 0x08BE97F8u;
 // Resortes de las uniones a 60 fps: al preparar cada unión (f_08A0938C, f_08A097BC) el juego guarda en +0x94
 // el exceso de estiramiento multiplicado por 8 (constante en 0x08BA9EE4). Ese empuje se aplica una vez por
 // cuadro, así que a 60 el resorte corregía el doble por segundo: el exceso en reposo quedaba a la mitad y las
-// teclas de piano se hundían la mitad y no sonaban. A 60 esas dos funciones ven 4; el resto de las que usan la
+// teclas de piano se hundían la mitad y no sonaban. A 60 esas dos funciones ven 8/√2 (g_joint_gain60); el resto de las que usan la
 // constante (0x088288BC, 0x088299DC, 0x0882BCF0, 0x08908960) siguen viendo 8.
 constexpr uint32_t kJointGain = 0x08BA9EE4u;
 constexpr uint32_t kJointPrep[] = {0x08A0938Cu, 0x08A097BCu};
 constexpr uint32_t kJointGainOthers[] = {0x088288BCu, 0x088299DCu, 0x0882BCF0u, 0x08908960u};
+}  // namespace (se reabre abajo)
+// 8/√2: con 4 (la mitad) las teclas se hundían bien pero la luz de su interruptor quedaba trabada (la tecla
+// ya no rebotaba como a 30); con 8/√2 se comportan igual que a 30 (probado por el usuario).
+float rt::g_joint_gain60 = 5.656854f;   // la tecla 9 lo cambia para probar
+void rt::joint_gain_cycle() {
+    static const float kVals[] = {5.0f, 5.656854f, 6.0f, 6.5f, 7.0f};
+    int i = 0; while (i < 5 && kVals[i] != g_joint_gain60) i++;
+    g_joint_gain60 = kVals[(i + 1) % 5];
+    char t[64]; snprintf(t, sizeof t, "Resorte a 60: %g", g_joint_gain60);
+    LOGI("uniones", "%s", t); ui::toast_text(t);
+}
+namespace {
 void set_joint_gain(float v) { uint32_t b; memcpy(&b, &v, 4); w32(kJointGain, b); }
 void arm_joint_hooks() {
     for (uint32_t a : kJointPrep) psp_hook[hook_idx(a)] = 1;
@@ -468,7 +480,7 @@ extern "C" void rt_func_hook(PspCtx* c, uint32_t a) {
         break;
     }
     case 0x08A0938Cu: case 0x08A097BCu:   // preparar unión: ganancia del resorte según los fps
-        set_joint_gain(rt::fps60_active() ? 4.0f : 8.0f);
+        set_joint_gain(rt::fps60_active() ? rt::g_joint_gain60 : 8.0f);
         break;
     case 0x088288BCu: case 0x088299DCu: case 0x0882BCF0u: case 0x08908960u:
         set_joint_gain(8.0f);
