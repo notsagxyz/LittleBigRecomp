@@ -25,3 +25,18 @@ int skip_videos() {
 }
 
 }
+
+namespace rt {
+// Primer video Bink en reproducción (misma forma que en skip_videos); 0 si no hay.
+uint32_t find_video() {
+    for (uint32_t a = 0x08800000; a < 0x0A000000 - 32; a += 4) {
+        uint32_t w = r32(a), h = r32(a + 4);
+        if (w < 64 || w > 1024 || h < 64 || h > 1024 || (w & 15)) continue;
+        uint32_t frames = r32(a + 8), cur = r32(a + 12), last = r32(a + 16), rate = r32(a + 20), div = r32(a + 24);
+        if (frames < 2 || frames > 1000000 || cur == 0 || cur >= frames || last > frames) continue;
+        if (!div || rate < div * 10 || rate > div * 60 || (last != cur && last + 1 != cur)) continue;
+        return a;
+    }
+    return 0;
+}
+}

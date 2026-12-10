@@ -85,6 +85,8 @@ bool iso_open(const std::string& path);
 bool load_image_from_iso(uint8_t* dst);   // eboot.cpp: imagen del juego desde el EBOOT del ISO
 void io_set_memstick_dir(const std::string& dir);
 int skip_videos();       // "saltar video" (Esc): devuelve cuántos videos había en reproducción
+uint32_t find_video();   // dirección del estado del primer video Bink en reproducción (0 si no hay)
+void video_watch_start(uint32_t addr);   // diagnóstico (LBP_WATCH_VIDEO): quién avanza el cuadro del video
 
 // Utilidades de argumentos/retorno para handlers HLE
 inline uint32_t A(PspCtx* c, int i) { return c->r[4 + i]; }

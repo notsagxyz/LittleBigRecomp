@@ -73,7 +73,8 @@ static void apply_fps_patch(bool on) {
     static int applied = -1;
     if (applied == (int)on) return;
     static const uint32_t kStepAddrs[] = {0x08BACED0u, 0x08BBFC18u};
-    const float step = on ? 1.0f / 60.0f : 1.0f / 30.0f;
+    static const bool no_step = getenv("LBP_NO_STEP_PATCH") != nullptr;   // diagnóstico
+    const float step = on && !no_step ? 1.0f / 60.0f : 1.0f / 30.0f;
     uint32_t bits; memcpy(&bits, &step, 4);
     for (uint32_t a : kStepAddrs) w32(a, bits);
     // -1/30 de la predicción del salto (f_088FEAB4: factor de arrastre 1 - arrastre*dt por paso).
@@ -87,7 +88,9 @@ static void apply_fps_patch(bool on) {
     LOGI("display", "paso fijo = 1/%d s", on ? 60 : 30);
 }
 
-bool fps60_active() { return ge::g_video.fps_unlock; }
+// Durante un video Bink (canal Output2 reservado) se vuelve a 30: el juego avanza el video un cuadro
+// por cuadro propio (f_0895AF70), así que a 60 el video y la voz del narrador se cortaban a la mitad.
+bool fps60_active() { return ge::g_video.fps_unlock && !audio_out2_reserved(); }
 static void sceDisplayWaitVblankStart(PspCtx* c) {
     bool unlock = fps60_active();
     apply_fps_patch(unlock);

@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstdlib>
+#include <cmath>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -143,8 +146,51 @@ static void sceAudioGetChannelRestLength(PspCtx* c) {
 
 bool audio_out2_reserved() { return g_out2.reserved; }
 // Diagnóstico: si el audio del video lleva más de 300 ms sin envíos, muestra en qué espera cada hilo (una vez por hueco).
+// Diagnóstico LBP_FIND_COUNTER: busca en la RAM contadores que suben uno por cuadro mientras suena
+// un video (foto al empezar, comparación al liberar el canal).
+static const bool g_find_counter = getenv("LBP_FIND_COUNTER") != nullptr;
+static std::vector<uint32_t> g_snap;
+static uint32_t g_snap_flips = 0, g_flip_count = 0, g_video_frames = 0, g_video_addr = 0;
+static void counter_snapshot() {
+    g_snap.resize((0x0A000000 - 0x08800000) / 4);
+    memcpy(g_snap.data(), ptr(0x08800000), g_snap.size() * 4);
+    g_snap_flips = g_flip_count; g_video_frames = 0; g_video_addr = 0;
+}
+static void counter_compare() {
+    uint32_t d = g_flip_count - g_snap_flips;
+    LOGI("contador", "video en %08X de %u cuadros; %u cuadros del juego desde el inicio", g_video_addr, g_video_frames, d);
+    int n = 0;
+    for (size_t i = 0; i < g_snap.size() && n < 40; i++) {
+        uint32_t o = g_snap[i], v = r32(0x08800000 + (uint32_t)i * 4);
+        int32_t inc = (int32_t)(v - o);
+        bool near_frames = inc > 0 && (uint32_t)std::abs(inc - (int)d) <= 3;
+        bool half = inc > 0 && (uint32_t)std::abs(inc - (int)d / 2) <= 3;
+        if (near_frames || (half && g_video_frames && (v + 4 >= g_video_frames / 2 && v <= g_video_frames + 4))) {
+            float fo, fv; memcpy(&fo, &o, 4); memcpy(&fv, &v, 4);
+            LOGI("contador", "%08X: %u -> %u (+%d)%s", 0x08800000 + (uint32_t)i * 4, o, v, inc, near_frames ? "  = cuadros del juego" : "");
+            n++;
+        }
+    }
+    // valores en punto flotante que avanzaron como tiempo de juego (segundos) o como cuadros
+    for (size_t i = 0; i < g_snap.size() && n < 80; i++) {
+        uint32_t o = g_snap[i], v = r32(0x08800000 + (uint32_t)i * 4);
+        float fo, fv; memcpy(&fo, &o, 4); memcpy(&fv, &v, 4);
+        if (!(fv == fv) || !(fo == fo) || fv - fo <= 0) continue;
+        float df = fv - fo;
+        if (std::fabs(df - (float)d) < 2.0f || std::fabs(df - (float)d / 60.0f) < 0.05f || std::fabs(df - (float)d / 30.0f) < 0.05f) {
+            LOGI("contador", "%08X: float %.4f -> %.4f (+%.4f)", 0x08800000 + (uint32_t)i * 4, fo, fv, df);
+            n++;
+        }
+    }
+}
+
 void audio_out2_check() {
     audio::pump();
+    g_flip_count++;
+    if (g_find_counter && g_out2.reserved && !g_video_frames)
+        if (uint32_t v = find_video()) { g_video_addr = v; g_video_frames = r32(v + 8); }
+    static const bool watch = getenv("LBP_WATCH_VIDEO") != nullptr; static bool watching = false;
+    if (watch && !watching && g_out2.reserved && g_out2.submitted > 8) if (uint32_t v = find_video()) { watching = true; video_watch_start(v); }
     static uint64_t dumped_for = 0;
     if (!g_out2.reserved || !g_out2.last_out || dumped_for == g_out2.last_out) return;
     if (now_us() - g_out2.last_out < 300000) return;
@@ -160,12 +206,14 @@ static void sceAudioOutput2Reserve(PspCtx* c) {
     open_stream(g_out2, "out2");
     g_out2.t_open = now_us();
     LOGI("audio", "Output2 reservado (video Bink): %u muestras", g_out2.samples);
+    if (g_find_counter) counter_snapshot();
     RET(c, 0);
 }
 static void sceAudioOutput2Release(PspCtx* c) {
     if (!g_out2.reserved) return RET(c, ERR_AUDIO_CH_NOT_INIT);
     // el hardware deja sonar lo encolado; el stream se cierra igual (quedan ~2 buffers)
     close_stream(g_out2);
+    if (g_find_counter) counter_compare();
     LOGI("audio", "Output2 liberado: %llu envíos = %.2f s de audio en %.2f s; cortes %llu; hueco máx entre envíos %.0f ms",
          (unsigned long long)g_out2.submitted, g_out2.submitted * g_out2.samples / 44100.0, (now_us() - g_out2.t_open) / 1e6,
          (unsigned long long)g_out2.underruns, g_out2.max_gap / 1e3);

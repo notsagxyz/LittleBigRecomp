@@ -417,6 +417,8 @@ constexpr uint32_t hook_idx(uint32_t a) { return ((a - 0x08800000u) >> 2) & 0xFF
 // a 60 fps son el doble de ticks, así que el impulso por tick va a la mitad para que el total sea igual.
 constexpr uint32_t kJumpBoostK = 0x08BB1FD8u, kJumpBoostField = 0x8Cu;
 float g_jump_boost_k = 0;
+uint32_t g_watch = 0, g_watch_val = 0, g_watch_prev = 0; int g_watch_logs = 0;
+
 }
 
 namespace rt {
@@ -436,4 +438,22 @@ extern "C" void rt_func_hook(PspCtx* c, uint32_t a) {
     }
     default: break;
     }
+    // Diagnóstico LBP_WATCH_VIDEO: "punto de observación" pobre sobre el cuadro actual del video.
+    // Con el gancho en todas las funciones, cuando el valor cambia se informa la función recién
+    // entrada, la anterior y el ra (lugar del llamador).
+    if (g_watch) {
+        uint32_t v = r32(g_watch);
+        if (v != g_watch_val) {
+            LOGI("watch", "cuadro %u -> %u: al entrar a %08X (ra=%08X), función anterior %08X", g_watch_val, v, a, c->r[31], g_watch_prev);
+            g_watch_val = v;
+            if (++g_watch_logs >= 16) { g_watch = 0; memset(psp_hook, 0, sizeof psp_hook); psp_hook[hook_idx(0x0891013Cu)] = 1; }
+        }
+        g_watch_prev = a;
+    }
+}
+
+void rt::video_watch_start(uint32_t addr) {
+    g_watch = addr + 12; g_watch_val = r32(g_watch); g_watch_logs = 0;
+    memset(psp_hook, 1, sizeof psp_hook);
+    LOGI("watch", "observando el cuadro del video en %08X (vale %u)", addr, g_watch_val);
 }
