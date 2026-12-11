@@ -54,6 +54,8 @@ Coming next:
 2. Install it on an Android phone. It needs a 64-bit phone with Vulkan support, which covers most phones
    from the last several years.
 3. Open it and pick your **LittleBigPlanet (USA)** ISO file.
+4. The first time, the app prepares the game from your ISO. It takes a minute or two; after that it
+   starts right away.
 
 ## Why do I need my own copy?
 
@@ -70,9 +72,10 @@ your device.
 
 ### How it works
 
-The PSP's executable (about 15,000 functions of MIPS code) is translated ahead of time into C by
-`psprecomp`, and compiled for ARM64. A runtime written for this project provides what the PSP's hardware
-and system used to:
+The PSP's executable (about 15,000 functions of MIPS code) is translated into C by
+`psprecomp` and compiled for ARM64. On Android this happens on the phone itself, the first time the app
+runs: the APK carries the recompiler and a copy of Clang, never any game code. A runtime written for this
+project provides what the PSP's hardware and system used to:
 
 | On the PSP | Here |
 |---|---|
@@ -99,7 +102,9 @@ cmake -S runtime -B build/pc -G Ninja
 cmake --build build/pc
 build/pc/lbp_runtime.exe --iso "<your ISO>"
 
-# 4. Android APK (written to build/LBP-Port.apk)
+# 4. Android APK (written to build/LBP-Port.apk). It has no game code: it needs Clang for Android first,
+#    built once with tools/build_llvm_android.sh (takes a while)
+sh tools/build_llvm_android.sh
 sh tools/build_apk.sh
 ```
 

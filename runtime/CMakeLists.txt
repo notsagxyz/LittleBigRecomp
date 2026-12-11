@@ -5,17 +5,21 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Código generado por psprecomp a partir del ISO del usuario (no está en el repo)
-set(PSP_GENERATED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../generated" CACHE PATH "Salida de psprecomp")
-if(NOT EXISTS "${PSP_GENERATED_DIR}/generated.cmake")
-  message(FATAL_ERROR "Falta ${PSP_GENERATED_DIR}/generated.cmake: correr psprecomp primero")
+# Código del juego: en PC se compila acá el C que generó psprecomp desde el ISO del usuario (no está en
+# el repo). En Android no: el APK no lleva código del juego, lo compila el teléfono (game_build.cpp).
+if(NOT ANDROID)
+  set(PSP_GENERATED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../generated" CACHE PATH "Salida de psprecomp")
+  if(NOT EXISTS "${PSP_GENERATED_DIR}/generated.cmake")
+    message(FATAL_ERROR "Falta ${PSP_GENERATED_DIR}/generated.cmake: correr psprecomp primero")
+  endif()
+  include("${PSP_GENERATED_DIR}/generated.cmake")
+  add_library(psp_generated STATIC ${PSP_GENERATED_SOURCES})
+  target_include_directories(psp_generated PUBLIC include "${PSP_GENERATED_DIR}")
+  # -fno-strict-aliasing: el código MIPS accede a la misma memoria con distintos tipos
+  target_compile_options(psp_generated PRIVATE -O2 -w -fno-strict-aliasing)
+else()
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake_embed.cmake")
 endif()
-include("${PSP_GENERATED_DIR}/generated.cmake")
-
-add_library(psp_generated STATIC ${PSP_GENERATED_SOURCES})
-target_include_directories(psp_generated PUBLIC include "${PSP_GENERATED_DIR}")
-# -fno-strict-aliasing: el código MIPS accede a la misma memoria con distintos tipos
-target_compile_options(psp_generated PRIVATE -O2 -w -fno-strict-aliasing)
 
 # ---- Video: SDL3 (ventana/entrada), volk (carga de Vulkan), shaders GLSL -> SPIR-V embebido ----
 set(THIRD_PARTY "${CMAKE_CURRENT_SOURCE_DIR}/../third_party")
@@ -43,7 +47,7 @@ endforeach()
 set(RUNTIME_SOURCES
   src/main.cpp src/core.cpp src/kernel.cpp src/hle.cpp src/hle_sys.cpp
   src/hle_io.cpp src/hle_audio.cpp src/gpu.cpp src/nid_names.cpp src/overrides.cpp
-  src/ge_state.cpp src/vk_backend.cpp src/config.cpp src/ui.cpp src/hle_savedata.cpp src/hle_sas.cpp src/hle_atrac.cpp src/audio_sdl.cpp src/input.cpp src/video_skip.cpp src/touch.cpp src/launcher.cpp src/eboot.cpp src/perf_hint.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/volk/volk.c
+  src/ge_state.cpp src/vk_backend.cpp src/config.cpp src/ui.cpp src/hle_savedata.cpp src/hle_sas.cpp src/hle_atrac.cpp src/audio_sdl.cpp src/input.cpp src/video_skip.cpp src/touch.cpp src/launcher.cpp src/eboot.cpp src/perf_hint.cpp src/game_build.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/volk/volk.c
   ${SHADER_INCS})
 
 if(ANDROID)
@@ -79,7 +83,14 @@ target_link_libraries(${TGT} PRIVATE "${FFMPEG_ROOT}/lib/libavcodec.a" "${FFMPEG
 if(WIN32)
   target_link_libraries(${TGT} PRIVATE bcrypt)
 endif()
-target_link_libraries(${TGT} PRIVATE psp_generated)
+if(ANDROID)
+  # recompilador (Rust) para traducir el ejecutable en el teléfono
+  target_link_libraries(${TGT} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../psprecomp/target/aarch64-linux-android/release/libpsprecomp.a")
+  target_compile_definitions(${TGT} PRIVATE PSP_GAME_DYNAMIC)
+  target_include_directories(${TGT} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+else()
+  target_link_libraries(${TGT} PRIVATE psp_generated)
+endif()
 if(WIN32)
   target_link_libraries(${TGT} PRIVATE winmm)
 endif()

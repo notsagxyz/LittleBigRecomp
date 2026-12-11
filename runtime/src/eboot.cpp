@@ -175,6 +175,15 @@ bool decrypt(const Bytes& in, Bytes& plain) {
 
 } // namespace
 
+// El ejecutable descifrado (ELF) del ISO montado. En el teléfono es la entrada del recompilador.
+bool eboot_elf_from_iso(std::vector<uint8_t>& elf) {
+    Bytes in;
+    if (!iso_read_file("/PSP_GAME/SYSDIR/EBOOT.BIN", in)) { LOGE("eboot", "el ISO no tiene PSP_GAME/SYSDIR/EBOOT.BIN"); return false; }
+    if (!decrypt(in, elf)) return false;
+    if (elf.size() < 52 || memcmp(elf.data(), "\x7F" "ELF", 4) != 0) { LOGE("eboot", "el EBOOT descifrado no es un ELF"); return false; }
+    return true;
+}
+
 bool load_image_from_iso(uint8_t* dst) {
     Bytes in, elf;
     if (!iso_read_file("/PSP_GAME/SYSDIR/EBOOT.BIN", in)) { LOGE("eboot", "el ISO no tiene PSP_GAME/SYSDIR/EBOOT.BIN"); return false; }

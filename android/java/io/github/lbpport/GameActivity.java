@@ -23,7 +23,9 @@ public class GameActivity extends SDLActivity {
             try {
                 ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(iso, "r");
                 if (pfd != null) {
-                    return new String[] {"--iso", "fd:" + pfd.detachFd()};
+                    // --libdir: donde Android instaló el compilador (libllvm.so); --datadir: el juego compilado queda ahí
+                    return new String[] {"--iso", "fd:" + pfd.detachFd(),
+                        "--libdir", getApplicationInfo().nativeLibraryDir, "--datadir", getFilesDir().getAbsolutePath()};
                 }
             } catch (Exception e) {
                 Log.e("LBP", "no se pudo abrir el ISO: " + e);

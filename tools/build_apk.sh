@@ -2,7 +2,8 @@
 # Arma la APK de prueba sin Gradle: compila el runtime para arm64 (CMake + NDK), el Java de SDL3 y
 # de android/ (javac + d8), los recursos (aapt2), suma las .so y la firma con una clave de depuración.
 # Uso: tools/build_apk.sh      Resultado: build/LBP-Port.apk
-# Necesita: tools/build_ffmpeg_android.sh corrido antes, y el código generado en generated/.
+# Necesita: tools/build_ffmpeg_android.sh y tools/build_llvm_android.sh corridos antes. El APK no lleva
+# código del juego: lo compila el teléfono desde el ISO del usuario (Clang incluido como libllvm.so).
 set -e
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
@@ -19,6 +20,9 @@ OUT=build/apk
 win() { (cd "$(dirname "$1")" && echo "$(pwd -W 2>/dev/null || pwd)/$(basename "$1")"); }
 
 echo "== 1/6 nativo (arm64-v8a)"
+(cd psprecomp && cargo build --release --lib --target aarch64-linux-android -q)
+LLVM_BIN=build/llvm-android/bin/llvm
+[ -f "$LLVM_BIN" ] || { echo "falta $LLVM_BIN: correr tools/build_llvm_android.sh"; exit 1; }
 mkdir -p build/android
 if [ ! -f build/android/build.ninja ]; then
   cmake -S runtime -B build/android -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -51,9 +55,11 @@ fi
 echo "== 5/6 bibliotecas y código"
 "$TC/llvm-strip.exe" --strip-debug -o "$OUT/stage/lib/arm64-v8a/libmain.so" build/android/libmain.so
 "$TC/llvm-strip.exe" --strip-debug -o "$OUT/stage/lib/arm64-v8a/libSDL3.so" build/android/SDL3/libSDL3.so
+# Clang + lld para compilar el juego en el teléfono (Android solo deja ejecutar lo instalado como lib*.so)
+"$TC/llvm-strip.exe" --strip-all -o "$OUT/stage/lib/arm64-v8a/libllvm.so" "$LLVM_BIN"
 cp "$OUT/dex/classes.dex" "$OUT/stage/"
 # las .so van comprimidas y Android las extrae al instalar (extractNativeLibs=true)
-(cd "$OUT/stage" && "$BT/aapt.exe" add ../unsigned.apk classes.dex lib/arm64-v8a/libSDL3.so lib/arm64-v8a/libmain.so > /dev/null)
+(cd "$OUT/stage" && "$BT/aapt.exe" add ../unsigned.apk classes.dex lib/arm64-v8a/libSDL3.so lib/arm64-v8a/libmain.so lib/arm64-v8a/libllvm.so > /dev/null)
 
 echo "== 6/6 alineado y firma"
 "$BT/zipalign.exe" -P 16 -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"

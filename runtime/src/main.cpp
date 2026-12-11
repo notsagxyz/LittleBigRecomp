@@ -44,7 +44,7 @@ int main(int argc, char** argv) {
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");   // solo horizontal (los dos lados)
 #endif
     for (int i = 1; i < argc; i++) if (std::string(argv[i]) == "--input-selftest") return input::selftest();
-    std::string iso, image, ms = "memstick";
+    std::string iso, image, ms = "memstick", libdir, datadir = ".";
     bool headless = false, mute = getenv("LBP_MUTE") != nullptr; int scale = 0;
     ge::config_load("lbp.ini");
     for (int i = 1; i < argc; i++) {
@@ -53,6 +53,8 @@ int main(int argc, char** argv) {
         if (a == "--iso") iso = next();
         else if (a == "--image") image = next();
         else if (a == "--ms") ms = next();
+        else if (a == "--libdir") libdir = next();
+        else if (a == "--datadir") datadir = next();
         else if (a == "--scale") scale = atoi(next().c_str());
         else if (a == "--headless") headless = true;
         else if (a == "--mute") mute = true;
@@ -63,6 +65,23 @@ int main(int argc, char** argv) {
 
     if (!mem_init()) { LOGE("main", "no se pudo reservar memoria"); return 1; }
     if (!iso_open(iso)) return iso_error("The selected file is not a valid PSP ISO.");
+    if (const char* out = getenv("LBP_DUMP_ELF")) {   // herramienta: escribe el ejecutable descifrado (para el recompilador)
+        std::vector<uint8_t> elf;
+        if (!eboot_elf_from_iso(elf)) return 1;
+        FILE* f = fopen(out, "wb"); if (!f) return 1;
+        fwrite(elf.data(), 1, elf.size(), f); fclose(f);
+        LOGI("main", "ejecutable descifrado en %s (%zu bytes)", out, elf.size());
+        return 0;
+    }
+    if (const char* s = getenv("LBP_SPEED")) { set_speed(atoi(s)); LOGI("main", "velocidad x%d (LBP_SPEED)", speed()); }
+    if (getenv("LBP_FPS60")) { ge::g_video.fps_unlock = true; LOGI("main", "60 fps desde el arranque (LBP_FPS60)"); }
+    if (scale) ge::g_video.render_scale = std::max(1, std::min(scale, ge::kMaxRenderScale));
+    if (!headless && ge::backend_init("LittleBigPlanet")) { ge::backend_hook_input(); touch::init(); }
+#ifdef PSP_GAME_DYNAMIC
+    // Android: el código del juego se compila en el teléfono desde este ISO (la primera vez) y se carga.
+    if (!game_prepare(libdir, datadir))
+        return iso_error("The game could not be prepared from this ISO. Make sure it is LittleBigPlanet for PSP (USA, UCUS-98744).");
+#endif
     if (image.empty()) {
         // La imagen del juego sale del EBOOT del ISO del usuario (descifrado en eboot.cpp).
         if (!load_image_from_iso(ptr(psp_image_base)))
@@ -96,10 +115,6 @@ int main(int argc, char** argv) {
         g_input_buttons = [] { uint64_t t = now_us() / 1000; if (t >= until_ms || t % 3000 >= 200) return 0u; return (t / 3000) % 2 ? 0x4000u : 0x0008u; };
         LOGI("main", "pulsaciones automáticas activas (START/CRUZ)");
     }
-    if (const char* s = getenv("LBP_SPEED")) { set_speed(atoi(s)); LOGI("main", "velocidad x%d (LBP_SPEED)", speed()); }
-    if (getenv("LBP_FPS60")) { ge::g_video.fps_unlock = true; LOGI("main", "60 fps desde el arranque (LBP_FPS60)"); }
-    if (scale) ge::g_video.render_scale = std::max(1, std::min(scale, ge::kMaxRenderScale));
-    if (!headless && ge::backend_init("LittleBigPlanet")) { ge::backend_hook_input(); touch::init(); }
     // Menú de inicio (resolución, fps...). LBP_NOMENU=1 lo salta (pruebas automáticas).
     if (ge::backend_active() && !getenv("LBP_NOMENU") && !getenv("LBP_AUTOPRESS")) launcher::run();
     else LOGW("main", "sin ventana: se sigue sin video (capturas desde la VRAM)");

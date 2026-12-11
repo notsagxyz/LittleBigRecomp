@@ -8,3 +8,12 @@ description = "Recompilador estático MIPS/Allegrex (PSP) -> C"
 
 [profile.release]
 opt-level = 3
+
+[lib]
+name = "psprecomp"
+path = "src/lib.rs"
+crate-type = ["rlib", "staticlib"]
+
+[[bin]]
+name = "psprecomp"
+path = "src/main.rs"

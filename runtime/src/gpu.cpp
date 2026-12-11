@@ -185,10 +185,10 @@ void on_flip(uint32_t fb, uint32_t width, uint32_t fmt, uint64_t n) {
         // ocioso = el planificador no tenía nada que correr; presentar = acquire/submit/present (vsync)
         // juego = el resto (código del juego recompilado, HLE, audio)
         double ms = last_span_us / 60e3;
-        LOGI("display", "flip %llu fb=0x%08X fmt=%u  %.1f fps  listas=%llu prims=%llu  ocioso %.1f  presentar %.1f  GE %.1f (texturas %.1f)  juego %.1f ms/cuadro  cpu %d",
+        LOGI("display", "flip %llu fb=0x%08X fmt=%u  %.1f fps  listas=%llu prims=%llu  ocioso %.1f  presentar %.1f  GE %.1f (texturas %.1f)  juego %.1f ms/cuadro  %s",
              (unsigned long long)n, fb, fmt, fps, (unsigned long long)g_lists_total, (unsigned long long)g_prims,
              g_prof_idle_us / 60e3, g_prof_present_us / 60e3, g_prof_ge_us / 60e3, rt::ge::g_prof_tex_us / 60e3,
-             ms - (g_prof_idle_us + g_prof_present_us + g_prof_ge_us) / 60e3, rt::perf_cpu());
+             ms - (g_prof_idle_us + g_prof_present_us + g_prof_ge_us) / 60e3, rt::perf_status().c_str());
         g_prof_idle_us = g_prof_present_us = g_prof_ge_us = 0; rt::ge::g_prof_tex_us = 0; g_pf_prev_idle = g_pf_prev_present = 0;
     }
 }

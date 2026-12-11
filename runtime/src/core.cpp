@@ -62,11 +62,20 @@ void log(Lv lv, const char* tag, const char* fmt, ...) {
 // ---------- Memoria ----------
 uint8_t* g_mem = nullptr;
 
+#ifdef PSP_GAME_DYNAMIC
+static const PspFuncEntry* g_ftab = nullptr;   // Android: la pone game_build.cpp al cargar libgame.so
+static unsigned g_fcount = 0;
+#else
+static const PspFuncEntry* g_ftab = psp_func_table;
+static unsigned g_fcount = psp_func_count;
+#endif
+void set_func_table(const PspFuncEntry* t, unsigned n) { g_ftab = t; g_fcount = n; }
+
 // Función generada que contiene una dirección del host (para reportar fallos con precisión).
 static uint32_t psp_func_at_host(const void* pc) {
     static std::vector<std::pair<uintptr_t, uint32_t>> v;
     if (v.empty()) {
-        for (uint32_t i = 0; i < psp_func_count; i++) v.push_back({(uintptr_t)psp_func_table[i].fn, psp_func_table[i].addr});
+        for (uint32_t i = 0; i < g_fcount; i++) v.push_back({(uintptr_t)g_ftab[i].fn, g_ftab[i].addr});
         std::sort(v.begin(), v.end());
     }
     auto it = std::upper_bound(v.begin(), v.end(), std::make_pair((uintptr_t)pc, UINT32_MAX));
@@ -310,8 +319,8 @@ void fiber_destroy(Fiber* f) {
 // ---------- Funciones recompiladas ----------
 PspFunc find_func(uint32_t addr) {
     addr &= PSP_ADDR_MASK;
-    const PspFuncEntry* b = psp_func_table;
-    const PspFuncEntry* e = psp_func_table + psp_func_count;
+    const PspFuncEntry* b = g_ftab;
+    const PspFuncEntry* e = g_ftab + g_fcount;
     auto it = std::lower_bound(b, e, addr, [](const PspFuncEntry& x, uint32_t a) { return x.addr < a; });
     return (it != e && it->addr == addr) ? it->fn : nullptr;
 }

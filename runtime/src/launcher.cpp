@@ -12,6 +12,9 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
+#include <atomic>
+#include <mutex>
+#include <thread>
 
 namespace rt::launcher {
 
@@ -256,3 +259,53 @@ void run() {
 }
 
 }
+
+// ---------------- "Preparando el juego" ----------------
+namespace rt::launcher {
+namespace {
+std::mutex g_pm;
+float g_pfrac = 0;
+std::string g_ptitle, g_pdetail;
+
+void draw_progress(ge::Pass& p, uint32_t Wi, uint32_t Hi) {
+    const float W = (float)Wi, H = (float)Hi;
+    auto rect = [&](float x0, float y0, float x1, float y1, uint32_t c) { ui::overlay_rect(p, x0, y0, x1, y1, c, W, H); };
+    auto rrect = [&](float x0, float y0, float x1, float y1, float r, uint32_t c) { touch::round_rect(p, x0, y0, x1, y1, r, c, W, H); };
+    auto text = [&](const std::string& s, float cx, float cy, float h, uint32_t c) { ui::overlay_text(p, s, cx, cy, h, c, W, H); };
+    float frac; std::string title, detail;
+    { std::lock_guard<std::mutex> l(g_pm); frac = g_pfrac; title = g_ptitle; detail = g_pdetail; }
+    const int bands = 64;
+    for (int i = 0; i < bands; i++) {
+        float t = (float)i / bands;
+        rect(0, H * t, W, H * (t + 1.0f / bands) + 1, rgba((uint32_t)(28 + 40 * t), (uint32_t)(20 + 22 * t), (uint32_t)(52 + 40 * t)));
+    }
+    const float u = H / 100.0f;
+    text(title, W / 2, H * 0.36f, 7 * u, rgba(255, 248, 231));
+    const float bw = std::min(W * 0.62f, 140 * u), bh = 4.2f * u, bx = (W - bw) / 2, by = H * 0.52f;
+    rrect(bx, by, bx + bw, by + bh, bh / 2, rgba(0, 0, 0, 90));
+    if (frac > 0) rrect(bx, by, bx + std::max(bh, bw * std::min(frac, 1.0f)), by + bh, bh / 2, kAccent);
+    text(std::to_string((int)(frac * 100 + 0.5f)) + "%", W / 2, by + bh + 6 * u, 4 * u, rgba(255, 248, 231, 220));
+    text(detail, W / 2, by + bh + 13 * u, 3.4f * u, rgba(255, 248, 231, 160));
+}
+}  // namespace
+
+bool run_task(const std::string& title, const std::function<bool(const Progress&)>& task) {
+    { std::lock_guard<std::mutex> l(g_pm); g_ptitle = title; g_pfrac = 0; g_pdetail.clear(); }
+    Progress report = [](float f, const std::string& d) { std::lock_guard<std::mutex> l(g_pm); g_pfrac = f; if (!d.empty()) g_pdetail = d; };
+    std::atomic<int> result{-1};
+    std::thread worker([&] { result = task(report) ? 1 : 0; });
+    if (ge::backend_active()) {
+        auto prev_overlay = ge::g_screen_overlay;
+        ge::g_screen_overlay = draw_progress;
+        while (result < 0) {
+            ge::backend_present(0x04000000u, 512, 3);
+            SDL_Delay(16);
+            SDL_Event e;
+            while (SDL_PollEvent(&e)) if (e.type == SDL_EVENT_QUIT) std::exit(0);
+        }
+        ge::g_screen_overlay = prev_overlay;
+    }
+    worker.join();
+    return result == 1;
+}
+}  // namespace rt::launcher

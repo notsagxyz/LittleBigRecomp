@@ -55,3 +55,36 @@ int rt::perf_cpu() { return sched_getcpu(); }
 void rt::perf_frame(uint64_t, uint64_t) {}
 int rt::perf_cpu() { return -1; }
 #endif
+
+// Estado para el registro: frecuencia actual del núcleo del hilo y margen térmico (0 = frío, 1 = el
+// sistema empieza a limitar). Sirve para distinguir "el juego pide más" de "el teléfono se calentó".
+#ifdef __ANDROID__
+#include <cstdio>
+namespace {
+using AcqFn = void* (*)();
+using HeadFn = float (*)(void*, int);
+void* g_thermal = nullptr;
+HeadFn g_headroom = nullptr;
+bool g_th_tried = false;
+}
+std::string rt::perf_status() {
+    if (!g_th_tried) {
+        g_th_tried = true;
+        if (void* lib = dlopen("libandroid.so", RTLD_NOW)) {
+            auto acq = (AcqFn)dlsym(lib, "AThermal_acquireManager");
+            g_headroom = (HeadFn)dlsym(lib, "AThermal_getThermalHeadroom");
+            if (acq && g_headroom) g_thermal = acq();
+        }
+    }
+    int cpu = sched_getcpu();
+    char path[96], out[64];
+    snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cpufreq/scaling_cur_freq", cpu);
+    long khz = 0;
+    if (FILE* f = fopen(path, "r")) { if (fscanf(f, "%ld", &khz) != 1) khz = 0; fclose(f); }
+    float head = g_thermal ? g_headroom(g_thermal, 0) : -1.0f;
+    snprintf(out, sizeof out, "cpu %d a %.2f GHz  térmico %.2f", cpu, khz / 1e6, head);
+    return out;
+}
+#else
+std::string rt::perf_status() { return "cpu -"; }
+#endif

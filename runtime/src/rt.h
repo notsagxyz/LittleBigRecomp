@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 namespace rt {
 
@@ -41,12 +42,15 @@ uint32_t mem_free_max();
 
 // ---------- Funciones recompiladas ----------
 PspFunc find_func(uint32_t addr);
+// Tabla de funciones en uso: la compilada con el ejecutable o la que armó TinyCC en el dispositivo.
+void set_func_table(const PspFuncEntry* t, unsigned n);
 void call_psp(PspCtx* c, uint32_t addr); // llama una función PSP con el contexto dado
 
 // ---------- Tiempo ----------
 extern uint64_t g_prof_idle_us, g_prof_present_us;   // medición: espera ociosa del planificador y tiempo en presentar (µs reales)
 void perf_frame(uint64_t work_us, uint64_t target_us);   // Android: avisa al sistema cuánto trabajo llevó el cuadro (ADPF)
 int perf_cpu();                                          // núcleo en el que corre el hilo (-1 fuera de Android)
+std::string perf_status();                               // núcleo, su frecuencia y margen térmico (registro)
 bool fps60_active();     // 60 fps en efecto ahora
 uint64_t now_us(); // reloj virtual del sistema en microsegundos (acelerado en avance rápido)
 uint64_t real_us(); // reloj real
@@ -85,6 +89,9 @@ const char* nid_name(uint32_t nid);
 // ---------- IO / ISO ----------
 bool iso_open(const std::string& path);
 bool load_image_from_iso(uint8_t* dst);   // eboot.cpp: imagen del juego desde el EBOOT del ISO
+bool eboot_elf_from_iso(std::vector<uint8_t>& elf);   // eboot.cpp: el ejecutable descifrado (entrada del recompilador)
+// Android: deja cargado el código del juego (lo compila en el teléfono la primera vez). game_build.cpp
+bool game_prepare(const std::string& libdir, const std::string& datadir);
 void io_set_memstick_dir(const std::string& dir);
 int skip_videos();       // "saltar video" (Esc): devuelve cuántos videos había en reproducción
 uint32_t find_video();   // dirección del estado del primer video Bink en reproducción (0 si no hay)
