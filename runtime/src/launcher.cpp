@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 #include <atomic>
@@ -43,6 +44,42 @@ std::vector<Row> g_rows;      // dónde quedó cada fila en el último dibujo (p
 constexpr const char* kCreditText = "Port by notsagxyz";
 constexpr const char* kCreditUrl = "https://github.com/notsagxyz";
 float g_credit[4] = {0, 0, 0, 0};   // x0, y0, x1, y1 en píxeles de pantalla
+// Logo de GitHub (octicon "mark-github", licencia MIT), 32x32: opacidad de 0 (" ") a 8 ("@").
+constexpr const char* kGitHubIcon[32] = {
+    "           -+*#@@#*+-           ",
+    "        .+@@@@@@@@@@@@+.        ",
+    "       =@@@@@@@@@@@@@@@@=       ",
+    "     .*@@@@@@@@@@@@@@@@@@*      ",
+    "    .#@@@@@@@@@@@@@@@@@@@@#.    ",
+    "   .#@@@@@@@@@@@@@@@@@@@@@@#.   ",
+    "   #@@@*=*@@@@@@@@@@@@#=*@@@*   ",
+    "  +@@@@-  :#@@@#*#@@#:  :@@@@=  ",
+    " .@@@@@.    :.     .    .@@@@@. ",
+    " +@@@@@:                .@@@@@= ",
+    " @@@@@@-                :@@@@@# ",
+    "-@@@@@#.                 #@@@@@:",
+    "+@@@@@-                  -@@@@@=",
+    "*@@@@@                    @@@@@*",
+    "#@@@@#                    #@@@@#",
+    "@@@@@#                    *@@@@@",
+    "@@@@@#                    #@@@@#",
+    "#@@@@@.                   @@@@@*",
+    "*@@@@@-                  :@@@@@+",
+    "=@@@@@*                  *@@@@@=",
+    "-@@@@@@-                -@@@@@@:",
+    " @@@@@@@=              =@@@@@@# ",
+    " =@@+-#@@#=.        .=#@@@@@@@- ",
+    " .@@@:.#@@@@*      +@@@@@@@@@#  ",
+    "  =@@@..@@@@:      :@@@@@@@@@-  ",
+    "   #@@+ :==-        @@@@@@@@*   ",
+    "   .#@@-            @@@@@@@*    ",
+    "    .#@@#+==        @@@@@@*     ",
+    "     .#@@@@@        @@@@@*      ",
+    "      .+@@@@        @@@#-       ",
+    "        .+@@        @@=         ",
+    "          ..        ..          ",
+    
+};
 float g_W = 1, g_H = 1;
 
 constexpr uint32_t rgba(uint32_t r, uint32_t g, uint32_t b, uint32_t a = 255) { return r | g << 8 | b << 16 | a << 24; }
@@ -183,10 +220,23 @@ void draw(ge::Pass& p, uint32_t Wi, uint32_t Hi) {
     {
         const float ch = H * 0.026f, cw = text_w(kCreditText, ch), m = H * 0.04f;
         const float x1 = W - m, x0 = x1 - cw, cy = m + ch / 2;
+        // logo de GitHub a la izquierda del texto, dibujado por tramos de igual opacidad
+        const float is = ch * 1.5f, px = is / 32, ix0 = x0 - is - ch * 0.5f, iy0 = cy - is / 2;
+        static const char kLevels[] = " .:-=+*#@";
+        for (int r = 0; r < 32; r++) {
+            const char* row = kGitHubIcon[r];
+            for (int c = 0; c < 32;) {
+                int e = c + 1;
+                while (e < 32 && row[e] == row[c]) e++;
+                const int lvl = (int)(strchr(kLevels, row[c]) - kLevels);
+                if (lvl > 0) rect(ix0 + c * px, iy0 + r * px, ix0 + e * px, iy0 + (r + 1) * px, (kAccent & 0xFFFFFFu) | (uint32_t)(lvl * 255 / 8) << 24);
+                c = e;
+            }
+        }
         text_l(kCreditText, x0, cy, ch, kAccent);
         rect(x0, cy + ch * 0.7f, x1, cy + ch * 0.7f + std::max(1.0f, H * 0.002f), kAccent);   // subrayado: es un enlace
         const float pad = H * 0.03f;   // zona de toque más grande que el texto
-        g_credit[0] = x0 - pad; g_credit[1] = cy - ch / 2 - pad; g_credit[2] = x1 + pad; g_credit[3] = cy + ch / 2 + pad;
+        g_credit[0] = ix0 - pad; g_credit[1] = cy - ch / 2 - pad; g_credit[2] = x1 + pad; g_credit[3] = cy + ch / 2 + pad;
     }
 }
 
