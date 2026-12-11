@@ -41,7 +41,7 @@ int g_sel = kCount - 1;
 bool g_play = false;
 std::vector<Row> g_rows;      // dónde quedó cada fila en el último dibujo (píxeles de pantalla)
 // Crédito: toca y abre el perfil de GitHub del autor.
-constexpr const char* kCreditText = "Port by notsagxyz";
+constexpr const char* kCreditText = "Port by Notsag";
 constexpr const char* kCreditUrl = "https://github.com/notsagxyz";
 float g_credit[4] = {0, 0, 0, 0};   // x0, y0, x1, y1 en píxeles de pantalla
 // Logo de GitHub (octicon "mark-github", licencia MIT), 32x32: opacidad de 0 (" ") a 8 ("@").
