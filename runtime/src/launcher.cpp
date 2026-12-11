@@ -39,6 +39,10 @@ constexpr int kCount = 3;
 int g_sel = kCount - 1;
 bool g_play = false;
 std::vector<Row> g_rows;      // dónde quedó cada fila en el último dibujo (píxeles de pantalla)
+// Crédito: toca y abre el perfil de GitHub del autor.
+constexpr const char* kCreditText = "Port by notsagxyz";
+constexpr const char* kCreditUrl = "https://github.com/notsagxyz";
+float g_credit[4] = {0, 0, 0, 0};   // x0, y0, x1, y1 en píxeles de pantalla
 float g_W = 1, g_H = 1;
 
 constexpr uint32_t rgba(uint32_t r, uint32_t g, uint32_t b, uint32_t a = 255) { return r | g << 8 | b << 16 | a << 24; }
@@ -174,10 +178,25 @@ void draw(ge::Pass& p, uint32_t Wi, uint32_t Hi) {
     const char* hint = "Up/Down: select     Left/Right: change     Enter or X: play     Esc: quit";
 #endif
     text(hint, W / 2, H * 0.95f, H * 0.022f, rgba(115, 128, 158));
+
+    // ---- crédito (arriba a la derecha, se puede tocar) ----
+    {
+        const float ch = H * 0.026f, cw = text_w(kCreditText, ch), m = H * 0.04f;
+        const float x1 = W - m, x0 = x1 - cw, cy = m + ch / 2;
+        text_l(kCreditText, x0, cy, ch, kAccent);
+        rect(x0, cy + ch * 0.7f, x1, cy + ch * 0.7f + std::max(1.0f, H * 0.002f), kAccent);   // subrayado: es un enlace
+        const float pad = H * 0.03f;   // zona de toque más grande que el texto
+        g_credit[0] = x0 - pad; g_credit[1] = cy - ch / 2 - pad; g_credit[2] = x1 + pad; g_credit[3] = cy + ch / 2 + pad;
+    }
 }
 
 // Toque o clic en (x, y) píxeles de pantalla.
 void tap(float x, float y) {
+    if (x >= g_credit[0] && x <= g_credit[2] && y >= g_credit[1] && y <= g_credit[3]) {
+        LOGI("launcher", "abriendo %s", kCreditUrl);
+        SDL_OpenURL(kCreditUrl);
+        return;
+    }
     for (size_t i = 0; i < g_rows.size(); i++) {
         const Row& r = g_rows[i];
         if (x < r.x0 || x > r.x1 || y < r.y0 || y > r.y1) continue;
