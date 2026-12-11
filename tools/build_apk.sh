@@ -1,7 +1,8 @@
 #!/bin/sh
 # Arma la APK de prueba sin Gradle: compila el runtime para arm64 (CMake + NDK), el Java de SDL3 y
 # de android/ (javac + d8), los recursos (aapt2), suma las .so y la firma con una clave de depuración.
-# Uso: tools/build_apk.sh      Resultado: build/LBP-Port.apk
+# Uso: tools/build_apk.sh      Resultado: build/LBP-Port.apk (firmada con una clave de prueba)
+#      LBP_RELEASE_KS=<keystore> tools/build_apk.sh   firma con la clave de release (alias lbr)
 # Necesita: tools/build_ffmpeg_android.sh y tools/build_llvm_android.sh corridos antes. El APK no lleva
 # código del juego: lo compila el teléfono desde el ISO del usuario (Clang incluido como libllvm.so).
 set -e
@@ -63,6 +64,14 @@ cp "$OUT/dex/classes.dex" "$OUT/stage/"
 
 echo "== 6/6 alineado y firma"
 "$BT/zipalign.exe" -P 16 -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
+if [ -n "$LBP_RELEASE_KS" ]; then
+  # Release: firma con la clave propia (fuera del repo). apksigner pide la contraseña en la consola.
+  "$BT/apksigner.bat" sign --ks "$LBP_RELEASE_KS" --ks-key-alias lbr --out build/LBP-Port.apk "$OUT/aligned.apk"
+  "$BT/apksigner.bat" verify --print-certs build/LBP-Port.apk | head -3
+  ls -la build/LBP-Port.apk
+  echo "APK de release lista: build/LBP-Port.apk"
+  exit 0
+fi
 KS=build/debug.keystore
 if [ ! -f "$KS" ]; then
   keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias lbp -keyalg RSA -keysize 2048 \
