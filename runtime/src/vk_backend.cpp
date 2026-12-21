@@ -213,8 +213,13 @@ void one_shot(const std::function<void(VkCommandBuffer)>& rec) {
 // mientras tanto no se presenta nada y, al volver, la superficie se crea de nuevo sobre la ventana nueva.
 std::atomic<bool> g_background{false}, g_new_surface{false};
 bool SDLCALL app_events(void*, SDL_Event* e) {
-    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND || e->type == SDL_EVENT_DID_ENTER_BACKGROUND) g_background = true;
-    else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND) { g_new_surface = true; g_background = false; }
+    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND || e->type == SDL_EVENT_DID_ENTER_BACKGROUND) {
+        if (!g_background) LOGI("vk", "app en segundo plano");
+        g_background = true;
+    } else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+        LOGI("vk", "app de vuelta");
+        g_new_surface = true; g_background = false;
+    }
     return true;
 }
 VkResult create_android_surface() {
@@ -232,9 +237,17 @@ bool recreate_surface() {
     vkDeviceWaitIdle(g_dev);
     destroy_swapchain();
     if (g_surf) { vkDestroySurfaceKHR(g_inst, g_surf, nullptr); g_surf = VK_NULL_HANDLE; }
-    if (create_android_surface() != VK_SUCCESS) return false;
+    static uint64_t last_log = 0;
+    const bool log = SDL_GetTicks() >= last_log + 1000;
+    if (log) last_log = SDL_GetTicks();
+    VkResult r = create_android_surface();
+    if (r != VK_SUCCESS) { if (log) LOGI("vk", "volviendo a la app: ventana todavía no lista (%d)", (int)r); return false; }
     VkSurfaceCapabilitiesKHR caps{};
-    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_pdev, g_surf, &caps) != VK_SUCCESS || caps.currentExtent.width == 0) return false;
+    r = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_pdev, g_surf, &caps);
+    if (r != VK_SUCCESS || caps.currentExtent.width == 0) {
+        if (log) LOGI("vk", "volviendo a la app: superficie no lista (%d, %ux%u)", (int)r, caps.currentExtent.width, caps.currentExtent.height);
+        return false;
+    }
     create_swapchain();
     LOGI("vk", "superficie nueva al volver a la app");
     return true;
@@ -909,9 +922,10 @@ void backend_submit(Pass& p) {
 void backend_present(uint32_t fb, uint32_t stride, uint32_t fmt) {
     if (!g_active) return;
 #ifdef __ANDROID__
-    if (g_background) { SDL_Delay(16); return; }
+    // En segundo plano no se dibuja, pero hay que seguir leyendo eventos: por ahí llega el aviso de que la app volvió.
+    if (g_background) { backend_pump_events(); SDL_Delay(16); return; }
     if (g_new_surface) {
-        if (!recreate_surface()) { SDL_Delay(16); return; }
+        if (!recreate_surface()) { backend_pump_events(); SDL_Delay(16); return; }
         g_new_surface = false;
     }
 #endif

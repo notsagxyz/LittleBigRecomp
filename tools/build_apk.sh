@@ -50,6 +50,9 @@ if [ -d android/res-local ]; then
   OVERLAY="--auto-add-overlay -R $OUT/res-local.zip"
   echo "   (con recursos personales de android/res-local)"
 fi
+# LBP_TEST=1: versión de pruebas con otro paquete (io.github.lbpport.test), firmada con la clave de prueba:
+# se instala al lado de la de release sin tocarla ni pedir su contraseña.
+[ -n "$LBP_TEST" ] && OVERLAY="$OVERLAY --rename-manifest-package io.github.lbpport.test"
 "$BT/aapt2.exe" link -I "$(win "$ANDROID_JAR")" --manifest android/AndroidManifest.xml \
   --min-sdk-version 26 --target-sdk-version 35 -o "$OUT/unsigned.apk" "$OUT/res.zip" $OVERLAY
 
