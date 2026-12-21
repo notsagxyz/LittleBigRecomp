@@ -15,7 +15,7 @@ enum class Lv { Error, Warn, Info, Debug, Trace };
 extern Lv g_log_level;
 void log(Lv lv, const char* tag, const char* fmt, ...) __attribute__((format(printf, 3, 4)));
 bool log_mirror(const char* path);   // además escribe el registro en `path` (se vacía al abrir)
-inline constexpr const char* kAppVersion = "0.1.1";   // igual a versionName de android/AndroidManifest.xml
+inline constexpr const char* kAppVersion = "0.1.2";   // igual a versionName de android/AndroidManifest.xml
 #define LOGE(tag, ...) ::rt::log(::rt::Lv::Error, tag, __VA_ARGS__)
 #define LOGW(tag, ...) ::rt::log(::rt::Lv::Warn, tag, __VA_ARGS__)
 #define LOGI(tag, ...) ::rt::log(::rt::Lv::Info, tag, __VA_ARGS__)
