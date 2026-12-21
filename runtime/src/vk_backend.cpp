@@ -9,6 +9,7 @@
 #endif
 #include "volk.h"
 #include "gpu_driver.h"
+#include <atomic>
 #ifdef __ANDROID__
 #include <android/native_window.h>
 #include <vulkan/vulkan_android.h>
@@ -207,6 +208,39 @@ void one_shot(const std::function<void(VkCommandBuffer)>& rec) {
 }
 
 // ---------------- swapchain ----------------
+#ifdef __ANDROID__
+// Al salir de la app (otra pantalla encima, el selector de archivos, el inicio) Android destruye la ventana:
+// mientras tanto no se presenta nada y, al volver, la superficie se crea de nuevo sobre la ventana nueva.
+std::atomic<bool> g_background{false}, g_new_surface{false};
+bool SDLCALL app_events(void*, SDL_Event* e) {
+    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND || e->type == SDL_EVENT_DID_ENTER_BACKGROUND) g_background = true;
+    else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND) { g_new_surface = true; g_background = false; }
+    return true;
+}
+VkResult create_android_surface() {
+    auto win = (ANativeWindow*)SDL_GetPointerProperty(SDL_GetWindowProperties(g_win), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
+    auto create = (PFN_vkCreateAndroidSurfaceKHR)vkGetInstanceProcAddr(g_inst, "vkCreateAndroidSurfaceKHR");
+    if (!win || !create) return VK_ERROR_INITIALIZATION_FAILED;
+    VkAndroidSurfaceCreateInfoKHR si{VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR};
+    si.window = win;
+    return create(g_inst, &si, nullptr, &g_surf);
+}
+void create_swapchain();
+void destroy_swapchain();
+// Superficie nueva tras volver a la app; false si la ventana todavía no está lista (se reintenta).
+bool recreate_surface() {
+    vkDeviceWaitIdle(g_dev);
+    destroy_swapchain();
+    if (g_surf) { vkDestroySurfaceKHR(g_inst, g_surf, nullptr); g_surf = VK_NULL_HANDLE; }
+    if (create_android_surface() != VK_SUCCESS) return false;
+    VkSurfaceCapabilitiesKHR caps{};
+    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_pdev, g_surf, &caps) != VK_SUCCESS || caps.currentExtent.width == 0) return false;
+    create_swapchain();
+    LOGI("vk", "superficie nueva al volver a la app");
+    return true;
+}
+#endif
+
 void destroy_swapchain() {
     for (auto s : g_render_done) vkDestroySemaphore(g_dev, s, nullptr);
     g_render_done.clear();
@@ -677,12 +711,9 @@ bool backend_init(const char* title) {
     // La superficie se crea con el mismo cargador de Vulkan que la instancia (puede ser el de un driver propio,
     // distinto del que abrió SDL).
     {
-        auto win = (ANativeWindow*)SDL_GetPointerProperty(SDL_GetWindowProperties(g_win), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
-        auto create = (PFN_vkCreateAndroidSurfaceKHR)vkGetInstanceProcAddr(g_inst, "vkCreateAndroidSurfaceKHR");
-        VkAndroidSurfaceCreateInfoKHR si{VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR};
-        si.window = win;
-        VkResult r = (win && create) ? create(g_inst, &si, nullptr, &g_surf) : VK_ERROR_INITIALIZATION_FAILED;
+        VkResult r = create_android_surface();
         if (r != VK_SUCCESS) { vk_fail("Vulkan surface failed (" + std::to_string((int)r) + ")"); return false; }
+        SDL_AddEventWatch(app_events, nullptr);
     }
 #else
     if (!SDL_Vulkan_CreateSurface(g_win, g_inst, nullptr, &g_surf)) { vk_fail(std::string("Vulkan surface: ") + SDL_GetError()); return false; }
@@ -877,6 +908,13 @@ void backend_submit(Pass& p) {
 
 void backend_present(uint32_t fb, uint32_t stride, uint32_t fmt) {
     if (!g_active) return;
+#ifdef __ANDROID__
+    if (g_background) { SDL_Delay(16); return; }
+    if (g_new_surface) {
+        if (!recreate_surface()) { SDL_Delay(16); return; }
+        g_new_surface = false;
+    }
+#endif
     Frame& f = begin_frame();
     VkCommandBuffer cmd = f.cmd;
     // Fuente: el destino renderizado por la GPU si se dibujó hace poco; si no, la VRAM (CPU).
