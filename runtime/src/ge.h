@@ -117,6 +117,8 @@ bool backend_screenshot(const std::string& path_png);  // guarda lo último pres
 void backend_request_screenshot(const std::string& path_png);  // captura tras el próximo present
 void backend_pump_events();                  // eventos de ventana (cierre, teclado)
 void backend_shutdown();
+const std::string& backend_error();          // primer error de Vulkan ("" si no hubo)
+void report_vk_error();                      // Android: avisa una vez con el error y dónde está el registro
 
 // ---- Frontend (ge_state.cpp) ----
 void exec(uint32_t cmd, uint32_t pc);        // comandos de estado y dibujo (no los de flujo)

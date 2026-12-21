@@ -29,6 +29,13 @@ namespace rt {
 
 Lv g_log_level = Lv::Info;
 static FILE* g_logf = nullptr;
+static FILE* g_logmirror = nullptr;   // copia del registro que el usuario puede ver y mandar (Android: Descargas)
+
+bool log_mirror(const char* path) {
+    if (g_logmirror) fclose(g_logmirror);
+    g_logmirror = fopen(path, "w");
+    return g_logmirror != nullptr;
+}
 
 void log(Lv lv, const char* tag, const char* fmt, ...) {
     static const char* L = "EWIDT";
@@ -43,6 +50,7 @@ void log(Lv lv, const char* tag, const char* fmt, ...) {
     if (lv <= Lv::Info) fprintf(stderr, "[%9.3f] %c %-8s %s\n", t, L[(int)lv], tag, buf);
 #endif
     if (g_logf) { fprintf(g_logf, "[%9.3f] %c %-8s %s\n", t, L[(int)lv], tag, buf); if (lv <= Lv::Warn) fflush(g_logf); }
+    if (g_logmirror && lv <= Lv::Info) { fprintf(g_logmirror, "[%9.3f] %c %-8s %s\n", t, L[(int)lv], tag, buf); fflush(g_logmirror); }
 }
 
 [[noreturn]] void fatal(PspCtx* c, const char* fmt, ...) {

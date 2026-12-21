@@ -37,7 +37,13 @@ const uint32_t kFS[] =
 constexpr int kFrames = 2;
 constexpr uint32_t kPspW = 480, kPspH = 272;
 
-#define VKCHECK(x) do { VkResult r_ = (x); if (r_ != VK_SUCCESS) { LOGE("vk", "%s = %d (%s:%d)", #x, (int)r_, __FILE__, __LINE__); } } while (0)
+// El primer error de Vulkan queda guardado para mostrárselo al usuario en vez de una pantalla negra.
+std::string g_vk_error;
+void vk_fail(const std::string& what) {
+    LOGE("vk", "%s", what.c_str());
+    if (g_vk_error.empty()) g_vk_error = what;
+}
+#define VKCHECK(x) do { VkResult r_ = (x); if (r_ != VK_SUCCESS) { vk_fail(std::string(#x).substr(0, std::string(#x).find('(')) + " failed (" + std::to_string((int)r_) + ")"); LOGE("vk", "  en %s:%d", __FILE__, __LINE__); } } while (0)
 
 bool g_active = false;
 SDL_Window* g_win = nullptr;
@@ -237,6 +243,14 @@ void create_swapchain() {
     VkSurfaceFormatKHR sf = fmts[0];
     for (auto& f : fmts) if ((f.format == VK_FORMAT_B8G8R8A8_UNORM || f.format == VK_FORMAT_R8G8B8A8_UNORM) && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) { sf = f; break; }
     g_swap_fmt = sf.format;
+    {
+        VkFormatProperties fp; vkGetPhysicalDeviceFormatProperties(g_pdev, sf.format, &fp);
+        LOGI("vk", "pantalla: formato %d, usos 0x%X, copia destino %d, transformaciones 0x%X, alfa 0x%X, imágenes %u-%u",
+             (int)sf.format, caps.supportedUsageFlags, !!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT),
+             caps.supportedTransforms, caps.supportedCompositeAlpha, caps.minImageCount, caps.maxImageCount);
+        if (!(caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT) || !(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT))
+            vk_fail("this GPU driver can't copy images to the screen (no TRANSFER_DST/BLIT_DST on the swapchain)");
+    }
     vkGetPhysicalDeviceSurfacePresentModesKHR(g_pdev, g_surf, &n, nullptr);
     std::vector<VkPresentModeKHR> modes(n); vkGetPhysicalDeviceSurfacePresentModesKHR(g_pdev, g_surf, &n, modes.data());
     VkPresentModeKHR pm = VK_PRESENT_MODE_FIFO_KHR;
@@ -256,8 +270,11 @@ void create_swapchain() {
 #else
     ci.preTransform = caps.currentTransform;
 #endif
+    // el primer modo de alfa que el driver acepte (algunos Mali no ofrecen OPAQUE)
     ci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-    if (!(caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)) ci.compositeAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+    for (VkCompositeAlphaFlagBitsKHR a : {VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
+                                          VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR, VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR})
+        if (caps.supportedCompositeAlpha & a) { ci.compositeAlpha = a; break; }
     ci.presentMode = pm; ci.clipped = VK_TRUE;
     VKCHECK(vkCreateSwapchainKHR(g_dev, &ci, nullptr, &g_swap));
     vkGetSwapchainImagesKHR(g_dev, g_swap, &n, nullptr);
@@ -594,7 +611,7 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL dbg_cb(VkDebugUtilsMessageSeverityFlagBits
 }
 
 bool backend_init(const char* title) {
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) { LOGE("vk", "SDL_Init: %s", SDL_GetError()); return false; }
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) { vk_fail(std::string("SDL_Init: ") + SDL_GetError()); return false; }
 #ifdef __ANDROID__
     g_video.fullscreen = true;   // en el teléfono siempre pantalla completa (modo inmersivo)
 #endif
@@ -606,9 +623,9 @@ bool backend_init(const char* title) {
     if (g_video.fullscreen) wf |= SDL_WINDOW_FULLSCREEN;
     int ws = std::clamp(g_video.render_scale, 2, 3);
     g_win = SDL_CreateWindow(title, kPspW * ws, kPspH * ws, wf);
-    if (!g_win) { LOGE("vk", "SDL_CreateWindow: %s", SDL_GetError()); return false; }
+    if (!g_win) { vk_fail(std::string("SDL_CreateWindow: ") + SDL_GetError()); return false; }
     auto gipa = (PFN_vkGetInstanceProcAddr)SDL_Vulkan_GetVkGetInstanceProcAddr();
-    if (!gipa) { LOGE("vk", "sin cargador de Vulkan: %s", SDL_GetError()); return false; }
+    if (!gipa) { vk_fail(std::string("no Vulkan loader: ") + SDL_GetError()); return false; }
     volkInitializeCustom(gipa);
 
     Uint32 next = 0;
@@ -623,7 +640,7 @@ bool backend_init(const char* title) {
     ici.pApplicationInfo = &app;
     ici.enabledExtensionCount = (uint32_t)exts.size(); ici.ppEnabledExtensionNames = exts.data();
     ici.enabledLayerCount = (uint32_t)layers.size(); ici.ppEnabledLayerNames = layers.data();
-    if (vkCreateInstance(&ici, nullptr, &g_inst) != VK_SUCCESS) { LOGE("vk", "vkCreateInstance falló"); return false; }
+    if (vkCreateInstance(&ici, nullptr, &g_inst) != VK_SUCCESS) { vk_fail("vkCreateInstance failed"); return false; }
     volkLoadInstance(g_inst);
     if (validation) {
         VkDebugUtilsMessengerCreateInfoEXT di{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
@@ -632,7 +649,7 @@ bool backend_init(const char* title) {
         di.pfnUserCallback = dbg_cb;
         vkCreateDebugUtilsMessengerEXT(g_inst, &di, nullptr, &g_dbg);
     }
-    if (!SDL_Vulkan_CreateSurface(g_win, g_inst, nullptr, &g_surf)) { LOGE("vk", "superficie: %s", SDL_GetError()); return false; }
+    if (!SDL_Vulkan_CreateSurface(g_win, g_inst, nullptr, &g_surf)) { vk_fail(std::string("Vulkan surface: ") + SDL_GetError()); return false; }
 
     uint32_t n = 0; vkEnumeratePhysicalDevices(g_inst, &n, nullptr);
     std::vector<VkPhysicalDevice> devs(n); vkEnumeratePhysicalDevices(g_inst, &n, devs.data());
@@ -649,16 +666,26 @@ bool backend_init(const char* title) {
             break;
         }
     }
-    if (best < 0) { LOGE("vk", "no hay GPU con Vulkan que pueda presentar"); return false; }
+    if (best < 0) { vk_fail("no Vulkan GPU can present to the screen"); return false; }
     g_pdev = devs[best];
     vkGetPhysicalDeviceProperties(g_pdev, &g_props);
     vkGetPhysicalDeviceMemoryProperties(g_pdev, &g_memprops);
     VkPhysicalDeviceFeatures feats; vkGetPhysicalDeviceFeatures(g_pdev, &feats);
-    LOGI("vk", "GPU: %s (Vulkan %u.%u)", g_props.deviceName, VK_API_VERSION_MAJOR(g_props.apiVersion), VK_API_VERSION_MINOR(g_props.apiVersion));
+    LOGI("vk", "GPU: %s (Vulkan %u.%u.%u, fabricante 0x%X, driver 0x%X)", g_props.deviceName, VK_API_VERSION_MAJOR(g_props.apiVersion),
+         VK_API_VERSION_MINOR(g_props.apiVersion), VK_API_VERSION_PATCH(g_props.apiVersion), g_props.vendorID, g_props.driverVersion);
+    {
+        VkFormatProperties fp; vkGetPhysicalDeviceFormatProperties(g_pdev, VK_FORMAT_R8G8B8A8_UNORM, &fp);
+        LOGI("vk", "RGBA8: funciones 0x%X (copia origen %d, destino %d, color %d, filtro lineal %d)", fp.optimalTilingFeatures,
+             !!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT), !!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT),
+             !!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT),
+             !!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT));
+    }
     for (VkFormat f : {VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_D32_SFLOAT}) {
         VkFormatProperties fp; vkGetPhysicalDeviceFormatProperties(g_pdev, f, &fp);
         if (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) { g_depth_fmt = f; break; }
     }
+    LOGI("vk", "profundidad: formato %d, depthClamp %d", (int)g_depth_fmt, (int)feats.depthClamp);
+    if (g_depth_fmt == VK_FORMAT_UNDEFINED) { vk_fail("no depth buffer format"); return false; }
 
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
@@ -669,7 +696,7 @@ bool backend_init(const char* title) {
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
     dci.enabledExtensionCount = 1; dci.ppEnabledExtensionNames = dexts; dci.pEnabledFeatures = &en;
-    if (vkCreateDevice(g_pdev, &dci, nullptr, &g_dev) != VK_SUCCESS) { LOGE("vk", "vkCreateDevice falló"); return false; }
+    if (vkCreateDevice(g_pdev, &dci, nullptr, &g_dev) != VK_SUCCESS) { vk_fail("vkCreateDevice failed"); return false; }
     volkLoadDevice(g_dev);
     vkGetDeviceQueue(g_dev, g_qfam, 0, &g_queue);
 
@@ -895,6 +922,7 @@ void backend_present(uint32_t fb, uint32_t stride, uint32_t fmt) {
     g_fi = (g_fi + 1) % kFrames;
     g_present_count++;
     if (!g_pending_shot.empty()) { std::string pth; pth.swap(g_pending_shot); backend_screenshot(pth); }
+    if (!g_vk_error.empty()) report_vk_error();
     backend_pump_events();
 }
 
@@ -976,6 +1004,21 @@ void backend_pump_events() {
             default: break;
         }
     }
+}
+
+const std::string& backend_error() { return g_vk_error; }
+
+// Si Vulkan falló, se avisa una vez con el error y dónde está el registro (si no, solo se vería negro).
+void report_vk_error() {
+    static bool shown = false;
+    if (shown || g_vk_error.empty()) return;
+    shown = true;
+#ifdef __ANDROID__
+    const std::string msg = "Your GPU driver reported a graphics error, so the game may show a black screen:\n\n" + g_vk_error +
+        "\n\nGPU: " + std::string(g_props.deviceName) +
+        "\n\nPlease report it and attach Download/LittleBigRecomp-log.txt:\nhttps://github.com/notsagxyz/LittleBigRecomp/issues";
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "LittleBigRecomp", msg.c_str(), nullptr);
+#endif
 }
 
 void backend_shutdown() {

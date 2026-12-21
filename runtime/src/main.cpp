@@ -15,6 +15,11 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>   // en Android el punto de entrada es SDL_main (lo llama SDLActivity)
 #include <unistd.h>
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+#endif
+
+static const char* kAppVersion = "0.1.1";   // igual a versionName de android/AndroidManifest.xml
 #endif
 
 using namespace rt;
@@ -42,6 +47,16 @@ int main(int argc, char** argv) {
     if (const char* dir = SDL_GetAndroidInternalStoragePath()) chdir(dir);
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");   // Atrás = START, no cierra la app
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");   // solo horizontal (los dos lados)
+    // Copia del registro en Descargas: si algo falla en un teléfono que no tenemos, el usuario la puede mandar.
+    log_mirror("/storage/emulated/0/Download/LittleBigRecomp-log.txt");
+    {
+        char model[PROP_VALUE_MAX] = "", maker[PROP_VALUE_MAX] = "", rel[PROP_VALUE_MAX] = "", soc[PROP_VALUE_MAX] = "";
+        __system_property_get("ro.product.model", model);
+        __system_property_get("ro.product.manufacturer", maker);
+        __system_property_get("ro.build.version.release", rel);
+        __system_property_get("ro.soc.model", soc);
+        LOGI("main", "LittleBigRecomp %s en %s %s (%s), Android %s", kAppVersion, maker, model, soc, rel);
+    }
 #endif
     for (int i = 1; i < argc; i++) if (std::string(argv[i]) == "--input-selftest") return input::selftest();
     std::string iso, image, ms = "memstick", libdir, datadir = ".";
@@ -77,6 +92,15 @@ int main(int argc, char** argv) {
     if (getenv("LBP_FPS60")) { ge::g_video.fps_unlock = true; LOGI("main", "60 fps desde el arranque (LBP_FPS60)"); }
     if (scale) ge::g_video.render_scale = std::max(1, std::min(scale, ge::kMaxRenderScale));
     if (!headless && ge::backend_init("LittleBigPlanet")) { ge::backend_hook_input(); touch::init(); }
+#ifdef __ANDROID__
+    else if (!headless) {
+        // Sin video el juego quedaría en negro: mejor decir qué falló y dónde está el registro.
+        const std::string msg = "Vulkan could not start on this phone:\n\n" + ge::backend_error() +
+            "\n\nPlease report it and attach Download/LittleBigRecomp-log.txt:\nhttps://github.com/notsagxyz/LittleBigRecomp/issues";
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "LittleBigRecomp", msg.c_str(), nullptr);
+        return 1;
+    }
+#endif
 #ifdef PSP_GAME_DYNAMIC
     // Android: el código del juego se compila en el teléfono desde este ISO (la primera vez) y se carga.
     if (!game_prepare(libdir, datadir))
