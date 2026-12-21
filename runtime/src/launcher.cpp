@@ -272,7 +272,7 @@ void draw(ge::Pass& p, uint32_t Wi, uint32_t Hi) {
         Jni j;
         const int st = j.get_int("updateState");
         std::string label;
-        if (st == kAvailable) label = "Update to " + j.get_str("updateTag");
+        if (st == kAvailable) label = "Update available: " + j.get_str("updateTag");
         else if (st == kDownloading) label = "Downloading update  " + std::to_string(j.get_int("updateProgress")) + "%";
         else if (st == kInstalling) label = "Installing update...";
         else if (st == kFailed) label = "Update failed, tap to retry";
