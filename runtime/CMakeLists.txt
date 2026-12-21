@@ -47,7 +47,7 @@ endforeach()
 set(RUNTIME_SOURCES
   src/main.cpp src/core.cpp src/kernel.cpp src/hle.cpp src/hle_sys.cpp
   src/hle_io.cpp src/hle_audio.cpp src/gpu.cpp src/nid_names.cpp src/overrides.cpp
-  src/ge_state.cpp src/vk_backend.cpp src/config.cpp src/ui.cpp src/hle_savedata.cpp src/hle_sas.cpp src/hle_atrac.cpp src/audio_sdl.cpp src/input.cpp src/video_skip.cpp src/touch.cpp src/launcher.cpp src/eboot.cpp src/perf_hint.cpp src/game_build.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/volk/volk.c
+  src/ge_state.cpp src/vk_backend.cpp src/config.cpp src/ui.cpp src/hle_savedata.cpp src/hle_sas.cpp src/hle_atrac.cpp src/audio_sdl.cpp src/input.cpp src/video_skip.cpp src/touch.cpp src/launcher.cpp src/eboot.cpp src/perf_hint.cpp src/game_build.cpp src/gpu_driver.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/volk/volk.c
   ${SHADER_INCS})
 
 if(ANDROID)
@@ -59,6 +59,11 @@ if(ANDROID)
   set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
   add_subdirectory("${THIRD_PARTY}/SDL3-3.4.22-src" SDL3 EXCLUDE_FROM_ALL)
   target_link_libraries(main PRIVATE SDL3::SDL3 android log)
+  # Drivers de GPU propios (p. ej. PanVK para Mali): libadrenotools carga el driver elegido por el usuario
+  # en lugar del del sistema. Sus ganchos (libmain_hook.so, libhook_impl.so) van sueltos en el APK.
+  add_subdirectory("${THIRD_PARTY}/libadrenotools" adrenotools EXCLUDE_FROM_ALL)
+  target_link_libraries(main PRIVATE adrenotools)
+  add_dependencies(main main_hook hook_impl)
   # los símbolos de las bibliotecas estáticas (FFmpeg, código generado) quedan ocultos dentro de libmain.so
   target_link_options(main PRIVATE "-Wl,--exclude-libs,ALL")
   set(FFMPEG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../build/ffmpeg-android/install" CACHE PATH "FFmpeg mínimo (include/lib)" FORCE)

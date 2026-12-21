@@ -95,7 +95,8 @@ struct VideoOptions {
     bool linear_present = true; // filtro bilineal al escalar a la ventana
     bool keep_aspect = true;    // 16:9 con bandas negras
     bool fullscreen = false;
-    bool fps_unlock = false;   // F5: el juego da vuelta cada vblank (60) en vez de cada 2 (30). Experimental.
+    bool fps_unlock = false;
+    std::string gpu_driver;    // Android: driver de GPU propio (carpeta en files/drivers), "" = el del sistema   // F5: el juego da vuelta cada vblank (60) en vez de cada 2 (30). Experimental.
 };
 extern VideoOptions g_video;
 constexpr int kMaxRenderScale = 8;
@@ -118,7 +119,9 @@ void backend_request_screenshot(const std::string& path_png);  // captura tras e
 void backend_pump_events();                  // eventos de ventana (cierre, teclado)
 void backend_shutdown();
 const std::string& backend_error();          // primer error de Vulkan ("" si no hubo)
-bool backend_depth_clamp();                  // la GPU recorta la profundidad (depthClamp); si no, se emula
+bool backend_depth_clamp();
+const std::string& backend_driver_name();    // driver propio en uso ("" = el del sistema)
+const std::string& backend_driver_note();    // aviso sobre el driver para el menú ("" si no hay)                  // la GPU recorta la profundidad (depthClamp); si no, se emula
 void report_vk_error();                      // Android: avisa una vez con el error y dónde está el registro
 
 // ---- Frontend (ge_state.cpp) ----

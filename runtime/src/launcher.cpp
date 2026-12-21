@@ -7,6 +7,7 @@
 #include "input.h"
 #include "touch.h"
 #include "ui.h"
+#include "gpu_driver.h"
 #include <SDL3/SDL.h>
 #ifdef __ANDROID__
 #include <jni.h>
@@ -24,7 +25,7 @@ namespace rt::launcher {
 
 namespace {
 
-enum Item { Resolution, Fps, Play };
+enum Item { Resolution, Fps, Driver, Play };
 
 // Bits de sceCtrl
 constexpr uint32_t kUp = 0x10, kRight = 0x20, kDown = 0x40, kLeft = 0x80, kStart = 0x8, kCross = 0x4000;
@@ -36,10 +37,22 @@ constexpr int kMaxScale = 4;   // más que esto en un teléfono no se nota y cue
 constexpr int kMaxScale = ge::kMaxRenderScale;
 #endif
 
-struct Row { Item item; float x0, y0, x1, y1; float chip_x0, chip_x1; };
+struct Row { Item item; float x0, y0, x1, y1; float chip_x0, chip_x1; float add_x0 = 0, add_x1 = 0; };
 
+#ifdef __ANDROID__
+const Item kItems[] = {Resolution, Fps, Driver, Play};
+constexpr int kCount = 4;
+#else
 const Item kItems[] = {Resolution, Fps, Play};
 constexpr int kCount = 3;
+#endif
+constexpr int kRows = kCount - 1;   // filas de opciones (la última es PLAY)
+// Driver de GPU: los instalados, el que está en uso (cambiarlo reinicia la app) y avisos para el menú.
+std::vector<gpu_driver::Info> g_drivers;
+std::string g_active_driver;          // id del driver con el que arrancó Vulkan ("" = sistema)
+std::string g_driver_msg;             // aviso temporal (instalado / error)
+uint64_t g_driver_msg_until = 0;
+bool g_restarting = false;
 int g_sel = kCount - 1;
 bool g_play = false;
 std::vector<Row> g_rows;      // dónde quedó cada fila en el último dibujo (píxeles de pantalla)
@@ -134,7 +147,14 @@ float g_W = 1, g_H = 1;
 constexpr uint32_t rgba(uint32_t r, uint32_t g, uint32_t b, uint32_t a = 255) { return r | g << 8 | b << 16 | a << 24; }
 constexpr uint32_t kAccent = rgba(255, 190, 60);
 
-const char* label(Item it) { return it == Resolution ? "Resolution" : it == Fps ? "Frame rate" : "PLAY"; }
+const char* label(Item it) { return it == Resolution ? "Resolution" : it == Fps ? "Frame rate" : it == Driver ? "GPU driver" : "PLAY"; }
+
+std::string driver_name(const std::string& id) {
+    if (id.empty()) return "System";
+    for (const auto& d : g_drivers) if (d.id == id) return d.name;
+    return id;
+}
+bool driver_pending() { return ge::g_video.gpu_driver != g_active_driver; }
 
 std::string value(Item it) {
     const auto& v = ge::g_video;
@@ -143,6 +163,11 @@ std::string value(Item it) {
         return std::to_string(s) + "x   " + std::to_string(480 * s) + "x" + std::to_string(272 * s);
     }
     if (it == Fps) return v.fps_unlock ? "60 FPS" : "30 FPS";
+    if (it == Driver) {
+        std::string n = driver_name(v.gpu_driver);
+        if (n.size() > 22) n = n.substr(0, 21) + ".";
+        return n;
+    }
     return "";
 }
 
@@ -154,6 +179,8 @@ const char* describe(Item it) {
         case Resolution: return "Higher looks sharper but needs a faster GPU. 1x is the original PSP size.";
 #endif
         case Fps: return "30 FPS matches the original PSP. 60 FPS is smoother.";
+        case Driver: return driver_pending() ? "The app restarts once to switch the driver when you press PLAY."
+                                             : "Add a custom Vulkan driver (.zip). It can fix black screens on Mali GPUs.";
         default: return "Your settings are saved for next time.";
     }
 }
@@ -167,6 +194,12 @@ void change(Item it, int dir) {
         ge::backend_apply_options();
     } else if (it == Fps) {
         v.fps_unlock = !v.fps_unlock;
+    } else if (it == Driver) {
+        // System, luego cada driver instalado
+        int n = (int)g_drivers.size() + 1, cur = 0;
+        for (int i = 0; i < (int)g_drivers.size(); i++) if (g_drivers[i].id == v.gpu_driver) cur = i + 1;
+        cur = (cur + dir + n) % n;
+        v.gpu_driver = cur ? g_drivers[cur - 1].id : "";
     }
 }
 
@@ -210,15 +243,15 @@ void draw(ge::Pass& p, uint32_t Wi, uint32_t Hi) {
 
     // ---- panel de opciones ----
     const float pw = std::min(W * 0.80f, H * 1.55f), pad = H * 0.026f;
-    const float rh = H * 0.115f, gap = H * 0.018f;
+    const float rh = H * (kRows > 2 ? 0.10f : 0.115f), gap = H * (kRows > 2 ? 0.014f : 0.018f);
     const float px0 = (W - pw) / 2, px1 = px0 + pw, py0 = H * 0.30f;
-    const float py1 = py0 + pad * 2 + rh * 2 + gap;
+    const float py1 = py0 + pad * 2 + rh * kRows + gap * (kRows - 1);
     shadow(px0, py0, px1, py1, H * 0.04f, H * 0.02f);
     rrect(px0, py0, px1, py1, H * 0.04f, rgba(255, 255, 255, 16));
 
     g_rows.clear();
     float y = py0 + pad;
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < kRows; i++) {
         const Item it = kItems[i];
         const bool sel = g_sel == i;
         const float x0 = px0 + pad, x1 = px1 - pad, y1 = y + rh, cy = y + rh / 2;
@@ -233,17 +266,33 @@ void draw(ge::Pass& p, uint32_t Wi, uint32_t Hi) {
         touch::arrow(p, cx0 + ch * 0.48f, cy, ch * 0.2f, -kPi / 2, ac, W, H);
         touch::arrow(p, cx1 - ch * 0.48f, cy, ch * 0.2f, kPi / 2, ac, W, H);
         text(value(it), (cx0 + cx1) / 2, cy, rh * 0.27f, rgba(255, 255, 255));
-        g_rows.push_back({it, x0, y, x1, y1, cx0, cx1});
+        Row row{it, x0, y, x1, y1, cx0, cx1};
+        if (it == Driver) {
+            // botón "+ Add .zip" entre el nombre y la píldora
+            const char* add = "+ Add .zip";
+            const float ah = rh * 0.24f, aw = text_w(add, ah) + ah * 2.2f;
+            const float ax1 = cx0 - rh * 0.2f, ax0 = ax1 - aw;
+            rrect(ax0, cy - ch / 2, ax1, cy + ch / 2, ch / 2, sel ? kAccent : rgba(214, 156, 46, 200));
+            text(add, (ax0 + ax1) / 2, cy, ah, rgba(50, 30, 0));
+            row.add_x0 = ax0; row.add_x1 = ax1;
+        }
+        g_rows.push_back(row);
         y = y1 + gap;
     }
 
     // ---- descripción de lo elegido ----
     const float dy = py1 + H * 0.05f;
-    text(describe(kItems[g_sel]), W / 2, dy, H * 0.024f, rgba(165, 176, 202));
+    {
+        std::string d = describe(kItems[g_sel]);
+        uint32_t dc = rgba(165, 176, 202);
+        if (g_restarting) { d = "Restarting with the new driver..."; dc = kAccent; }
+        else if (!g_driver_msg.empty() && SDL_GetTicks() < g_driver_msg_until) { d = g_driver_msg; dc = kAccent; }
+        text(d, W / 2, dy, H * 0.024f, dc);
+    }
 
     // ---- botón JUGAR ----
     {
-        const bool sel = g_sel == 2;
+        const bool sel = g_sel == kCount - 1;
         const float bw = std::min(pw * 0.42f, H * 0.7f), bh = H * 0.12f;
         const float bx0 = (W - bw) / 2, bx1 = bx0 + bw, by0 = dy + H * 0.06f, by1 = by0 + bh;
         shadow(bx0, by0, bx1, by1, bh / 2, H * 0.018f);
@@ -312,6 +361,37 @@ void draw(ge::Pass& p, uint32_t Wi, uint32_t Hi) {
 }
 
 // Toque o clic en (x, y) píxeles de pantalla.
+void pick_driver() {
+#ifdef __ANDROID__
+    LOGI("launcher", "elegir driver");
+    Jni().call("driverPick");
+#endif
+}
+
+void show_msg(const std::string& m) { g_driver_msg = m; g_driver_msg_until = SDL_GetTicks() + 6000; }
+
+// Resultado de instalar un driver (Drivers.java): "ok:<id>", "err:<mensaje>", "busy" o "".
+void poll_driver() {
+#ifdef __ANDROID__
+    static uint64_t next = 0;
+    const uint64_t now = SDL_GetTicks();
+    if (now < next) return;
+    next = now + 250;
+    const std::string r = Jni().get_str("driverPoll");
+    if (r == "busy") { show_msg("Installing driver..."); return; }
+    if (r.rfind("ok:", 0) == 0) {
+        g_drivers = gpu_driver::list();
+        ge::g_video.gpu_driver = r.substr(3);
+        for (int i = 0; i < kRows; i++) if (kItems[i] == Driver) g_sel = i;
+        show_msg("Driver installed: " + driver_name(ge::g_video.gpu_driver));
+        LOGI("launcher", "driver instalado: %s", ge::g_video.gpu_driver.c_str());
+    } else if (r.rfind("err:", 0) == 0) {
+        show_msg(r.substr(4));
+        LOGW("launcher", "driver: %s", r.substr(4).c_str());
+    }
+#endif
+}
+
 void tap(float x, float y) {
 #ifdef __ANDROID__
     if (x >= g_upd[0] && x <= g_upd[2] && y >= g_upd[1] && y <= g_upd[3] && g_upd[2] > 0) {
@@ -330,6 +410,7 @@ void tap(float x, float y) {
         if (x < r.x0 || x > r.x1 || y < r.y0 || y > r.y1) continue;
         g_sel = (int)i;
         if (r.item == Play) { g_play = true; return; }
+        if (r.add_x1 > 0 && x >= r.add_x0 && x <= r.add_x1) { pick_driver(); return; }
         change(r.item, x >= r.chip_x0 && x < (r.chip_x0 + r.chip_x1) / 2 ? -1 : +1);
         return;
     }
@@ -363,6 +444,9 @@ void run() {
     if (!ge::backend_active()) return;
     g_sel = kCount - 1;   // "PLAY" ya elegido: con un botón se arranca
     g_play = false;
+    g_drivers = gpu_driver::list();
+    g_active_driver = ge::backend_driver_name().empty() ? "" : ge::g_video.gpu_driver;
+    if (!ge::backend_driver_note().empty()) show_msg(ge::backend_driver_note());
 
     auto prev_overlay = ge::g_screen_overlay;
     ge::g_screen_overlay = draw;
@@ -376,7 +460,21 @@ void run() {
     // Lo que esté apretado al abrir (p. ej. Enter del lanzador) no cuenta hasta soltarlo.
     uint32_t prev = ~0u;
     uint64_t hold_ms = 0;
-    while (!g_play) {
+    while (true) {
+        if (g_play && driver_pending()) {
+            // Vulkan solo cambia de driver al arrancar: se guarda la elección y se reinicia la app.
+            if (!g_restarting) {
+                g_restarting = true;
+                ge::config_save();
+                LOGI("launcher", "reiniciando con el driver %s", ge::g_video.gpu_driver.empty() ? "del sistema" : ge::g_video.gpu_driver.c_str());
+#ifdef __ANDROID__
+                Jni().call("restartApp");
+#endif
+            }
+            g_play = false;
+        }
+        if (g_play) break;
+        poll_driver();
         ge::backend_present(0x04000000u, 512, 3);   // VRAM vacía (negra) + el menú encima
         if (!ge::g_video.vsync) SDL_Delay(8);
         uint32_t b = input::buttons();
@@ -400,7 +498,7 @@ void run() {
         if (pressed & kLeft) change(it, -1);
         if (pressed & kRight) change(it, +1);
         if (pressed & kStart) g_play = true;
-        if (pressed & kCross) { if (it == Play) g_play = true; else change(it, +1); }
+        if (pressed & kCross) { if (it == Play) g_play = true; else if (it == Driver) pick_driver(); else change(it, +1); }
     }
 
     ge::g_event_hook = nullptr;

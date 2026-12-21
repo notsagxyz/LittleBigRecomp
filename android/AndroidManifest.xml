@@ -37,6 +37,10 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".RestartActivity"
+            android:process=":restart"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity android:name=".GameActivity"
             android:exported="false"
             android:screenOrientation="sensorLandscape"

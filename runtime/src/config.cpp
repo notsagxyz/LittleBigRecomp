@@ -25,6 +25,7 @@ void config_load(const std::string& path) {
         else if (k == "keep_aspect") g_video.keep_aspect = iv != 0;
         else if (k == "fullscreen") g_video.fullscreen = iv != 0;
         else if (k == "fps") g_video.fps_unlock = iv >= 60;
+        else if (k == "gpu_driver") g_video.gpu_driver = v;
         else if (!touch::config_set(k, v)) input::config_set(k, v);
     }
 }
@@ -40,6 +41,8 @@ void config_save() {
       << "fullscreen=" << g_video.fullscreen << "\n"
       << "# fps: 30 (original) o 60\n"
       << "fps=" << (g_video.fps_unlock ? 60 : 30) << "\n"
+      << "# gpu_driver: driver de GPU propio (vacío = el del sistema)\n"
+      << "gpu_driver=" << g_video.gpu_driver << "\n"
       << "\n" << touch::config_lines()
       << "\n" << input::config_lines();
 }

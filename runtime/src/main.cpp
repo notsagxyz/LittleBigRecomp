@@ -94,6 +94,16 @@ int main(int argc, char** argv) {
 #ifdef __ANDROID__
     else if (!headless) {
         // Sin video el juego quedaría en negro: mejor decir qué falló y dónde está el registro.
+        if (!ge::backend_driver_name().empty()) {
+            // Falló con un driver propio: la próxima vez arranca con el del sistema.
+            const std::string drv = ge::backend_driver_name();
+            ge::g_video.gpu_driver.clear();
+            ge::config_save();
+            const std::string m = "The custom GPU driver \"" + drv + "\" could not start the game:\n\n" + ge::backend_error() +
+                "\n\nThe app will use the phone's own driver next time. Open it again.";
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "LittleBigRecomp", m.c_str(), nullptr);
+            return 1;
+        }
         const std::string msg = "Vulkan could not start on this phone:\n\n" + ge::backend_error() +
             "\n\nPlease report it and attach Download/LittleBigRecomp-log.txt:\nhttps://github.com/notsagxyz/LittleBigRecomp/issues";
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "LittleBigRecomp", msg.c_str(), nullptr);

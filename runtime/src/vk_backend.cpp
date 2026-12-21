@@ -8,6 +8,11 @@
 #define VK_NO_PROTOTYPES
 #endif
 #include "volk.h"
+#include "gpu_driver.h"
+#ifdef __ANDROID__
+#include <android/native_window.h>
+#include <vulkan/vulkan_android.h>
+#endif
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 #include "ge.h"
@@ -58,6 +63,7 @@ VkQueue g_queue;
 uint32_t g_qfam = 0;
 VkFormat g_depth_fmt = VK_FORMAT_UNDEFINED;
 bool g_depth_clamp = false;
+std::string g_driver_name, g_driver_note;   // driver propio en uso; aviso para el menú
 
 VkSwapchainKHR g_swap = VK_NULL_HANDLE;
 [[maybe_unused]] VkFormat g_swap_fmt;
@@ -624,7 +630,25 @@ bool backend_init(const char* title) {
     int ws = std::clamp(g_video.render_scale, 2, 3);
     g_win = SDL_CreateWindow(title, kPspW * ws, kPspH * ws, wf);
     if (!g_win) { vk_fail(std::string("SDL_CreateWindow: ") + SDL_GetError()); return false; }
-    auto gipa = (PFN_vkGetInstanceProcAddr)SDL_Vulkan_GetVkGetInstanceProcAddr();
+    PFN_vkGetInstanceProcAddr gipa = nullptr;
+    g_driver_name.clear();
+    if (!g_video.gpu_driver.empty()) {
+        gpu_driver::Info d;
+        if (gpu_driver::guard_tripped()) {
+            LOGW("vk", "el driver propio %s hizo caer la app al arrancar: se vuelve al del sistema", g_video.gpu_driver.c_str());
+            g_driver_note = "The custom driver crashed, so the system driver is in use";
+        } else if (!gpu_driver::find(g_video.gpu_driver, d)) {
+            LOGW("vk", "driver propio %s no encontrado: se usa el del sistema", g_video.gpu_driver.c_str());
+            g_driver_note = "The custom driver is missing, so the system driver is in use";
+        } else {
+            gpu_driver::guard_begin();
+            gipa = (PFN_vkGetInstanceProcAddr)gpu_driver::open(d);
+            if (gipa) { g_driver_name = d.name; LOGI("vk", "driver propio: %s (%s)", d.name.c_str(), d.lib.c_str()); }
+            else { gpu_driver::guard_end(); g_driver_note = "The custom driver could not be loaded, so the system driver is in use"; }
+        }
+        if (!gipa) { gpu_driver::guard_end(); g_video.gpu_driver.clear(); config_save(); }
+    }
+    if (!gipa) gipa = (PFN_vkGetInstanceProcAddr)SDL_Vulkan_GetVkGetInstanceProcAddr();
     if (!gipa) { vk_fail(std::string("no Vulkan loader: ") + SDL_GetError()); return false; }
     volkInitializeCustom(gipa);
 
@@ -649,7 +673,20 @@ bool backend_init(const char* title) {
         di.pfnUserCallback = dbg_cb;
         vkCreateDebugUtilsMessengerEXT(g_inst, &di, nullptr, &g_dbg);
     }
+#ifdef __ANDROID__
+    // La superficie se crea con el mismo cargador de Vulkan que la instancia (puede ser el de un driver propio,
+    // distinto del que abrió SDL).
+    {
+        auto win = (ANativeWindow*)SDL_GetPointerProperty(SDL_GetWindowProperties(g_win), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
+        auto create = (PFN_vkCreateAndroidSurfaceKHR)vkGetInstanceProcAddr(g_inst, "vkCreateAndroidSurfaceKHR");
+        VkAndroidSurfaceCreateInfoKHR si{VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR};
+        si.window = win;
+        VkResult r = (win && create) ? create(g_inst, &si, nullptr, &g_surf) : VK_ERROR_INITIALIZATION_FAILED;
+        if (r != VK_SUCCESS) { vk_fail("Vulkan surface failed (" + std::to_string((int)r) + ")"); return false; }
+    }
+#else
     if (!SDL_Vulkan_CreateSurface(g_win, g_inst, nullptr, &g_surf)) { vk_fail(std::string("Vulkan surface: ") + SDL_GetError()); return false; }
+#endif
 
     uint32_t n = 0; vkEnumeratePhysicalDevices(g_inst, &n, nullptr);
     std::vector<VkPhysicalDevice> devs(n); vkEnumeratePhysicalDevices(g_inst, &n, devs.data());
@@ -923,6 +960,8 @@ void backend_present(uint32_t fb, uint32_t stride, uint32_t fmt) {
     g_present_count++;
     if (!g_pending_shot.empty()) { std::string pth; pth.swap(g_pending_shot); backend_screenshot(pth); }
     if (!g_vk_error.empty()) report_vk_error();
+    static bool first = true;   // el driver propio llegó a mostrar un cuadro: ya no se lo considera peligroso
+    if (first) { first = false; if (!g_driver_name.empty()) gpu_driver::guard_end(); }
     backend_pump_events();
 }
 
@@ -1008,6 +1047,8 @@ void backend_pump_events() {
 
 const std::string& backend_error() { return g_vk_error; }
 bool backend_depth_clamp() { return g_depth_clamp; }
+const std::string& backend_driver_name() { return g_driver_name; }
+const std::string& backend_driver_note() { return g_driver_note; }
 
 // Si Vulkan falló, se avisa una vez con el error y dónde está el registro (si no, solo se vería negro).
 void report_vk_error() {

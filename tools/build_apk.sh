@@ -58,9 +58,13 @@ echo "== 5/6 bibliotecas y código"
 "$TC/llvm-strip.exe" --strip-debug -o "$OUT/stage/lib/arm64-v8a/libSDL3.so" build/android/SDL3/libSDL3.so
 # Clang + lld para compilar el juego en el teléfono (Android solo deja ejecutar lo instalado como lib*.so)
 "$TC/llvm-strip.exe" --strip-all -o "$OUT/stage/lib/arm64-v8a/libllvm.so" "$LLVM_BIN"
+# libadrenotools: ganchos para cargar un driver de GPU propio (los busca junto a libmain.so)
+for h in main_hook hook_impl; do
+  "$TC/llvm-strip.exe" --strip-unneeded -o "$OUT/stage/lib/arm64-v8a/lib$h.so" build/android/adrenotools/src/hook/lib$h.so
+done
 cp "$OUT/dex/classes.dex" "$OUT/stage/"
 # las .so van comprimidas y Android las extrae al instalar (extractNativeLibs=true)
-(cd "$OUT/stage" && "$BT/aapt.exe" add ../unsigned.apk classes.dex lib/arm64-v8a/libSDL3.so lib/arm64-v8a/libmain.so lib/arm64-v8a/libllvm.so > /dev/null)
+(cd "$OUT/stage" && "$BT/aapt.exe" add ../unsigned.apk classes.dex lib/arm64-v8a/libSDL3.so lib/arm64-v8a/libmain.so lib/arm64-v8a/libllvm.so lib/arm64-v8a/libmain_hook.so lib/arm64-v8a/libhook_impl.so > /dev/null)
 
 echo "== 6/6 alineado y firma"
 "$BT/zipalign.exe" -P 16 -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"

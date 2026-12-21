@@ -3,6 +3,7 @@
 // runtime lo lee por el descriptor: "--iso fd:N".
 package io.github.lbpport;
 
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
@@ -15,6 +16,7 @@ public class GameActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle state) {
         Updater.init(this);
+        Drivers.init(this);
         super.onCreate(state);
     }
 
@@ -25,6 +27,19 @@ public class GameActivity extends SDLActivity {
     public static int updateProgress() { return Updater.progress; }
     public static String updateTag() { return Updater.latestTag; }
     public static String updateMessage() { return Updater.message; }
+    // Drivers de GPU propios
+    public static void driverPick() { Drivers.pick(); }
+    public static String driverPoll() { String r = Drivers.result; if (!r.equals("busy")) Drivers.result = ""; return r; }
+    public static void restartApp() { Drivers.restart(); }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == Drivers.REQ_PICK) {
+            if (resultCode == RESULT_OK && data != null) Drivers.onPicked(data.getData());
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
 
     @Override
     protected String[] getLibraries() {
