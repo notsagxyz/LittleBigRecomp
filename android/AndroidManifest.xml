@@ -12,6 +12,9 @@
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- actualización desde el menú: consulta GitHub, baja el APK nuevo y lo pasa al instalador del sistema -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"

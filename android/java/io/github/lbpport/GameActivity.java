@@ -4,6 +4,7 @@
 package io.github.lbpport;
 
 import android.net.Uri;
+import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.util.Log;
 import java.io.File;
@@ -11,6 +12,20 @@ import java.io.IOException;
 import org.libsdl.app.SDLActivity;
 
 public class GameActivity extends SDLActivity {
+    @Override
+    protected void onCreate(Bundle state) {
+        Updater.init(this);
+        super.onCreate(state);
+    }
+
+    // Para el menú (launcher.cpp, por JNI): buscar y aplicar actualizaciones.
+    public static void updateCheck(String current) { Updater.check(current); }
+    public static void updateStart() { Updater.start(); }
+    public static int updateState() { return Updater.state; }
+    public static int updateProgress() { return Updater.progress; }
+    public static String updateTag() { return Updater.latestTag; }
+    public static String updateMessage() { return Updater.message; }
+
     @Override
     protected String[] getLibraries() {
         return new String[] {"SDL3", "main"};

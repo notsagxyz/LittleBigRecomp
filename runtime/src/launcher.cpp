@@ -8,6 +8,9 @@
 #include "touch.h"
 #include "ui.h"
 #include <SDL3/SDL.h>
+#ifdef __ANDROID__
+#include <jni.h>
+#endif
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -44,6 +47,52 @@ std::vector<Row> g_rows;      // dónde quedó cada fila en el último dibujo (p
 constexpr const char* kCreditText = "Port by Notsag";
 constexpr const char* kCreditUrl = "https://github.com/notsagxyz";
 float g_credit[4] = {0, 0, 0, 0};   // x0, y0, x1, y1 en píxeles de pantalla
+float g_upd[4] = {0, 0, 0, 0};      // botón de actualizar (solo cuando hay una versión nueva)
+
+#ifdef __ANDROID__
+// Actualización desde el menú: la hace Updater.java (GitHub + instalador del sistema); acá se le pregunta
+// el estado por JNI a los métodos estáticos de GameActivity.
+enum UpdState { kChecking = 0, kUpToDate = 1, kAvailable = 2, kDownloading = 3, kInstalling = 4, kFailed = 5 };
+struct Jni {
+    JNIEnv* e = nullptr; jclass c = nullptr;
+    Jni() {
+        e = (JNIEnv*)SDL_GetAndroidJNIEnv();
+        jobject act = (jobject)SDL_GetAndroidActivity();
+        if (e && act) { c = e->GetObjectClass(act); e->DeleteLocalRef(act); }
+    }
+    ~Jni() { if (e && c) e->DeleteLocalRef(c); }
+    bool ok() {
+        if (e && e->ExceptionCheck()) { e->ExceptionClear(); return false; }
+        return e && c;
+    }
+    int get_int(const char* name) {
+        if (!ok()) return kUpToDate;
+        jmethodID m = e->GetStaticMethodID(c, name, "()I");
+        int r = (m && ok()) ? e->CallStaticIntMethod(c, m) : kUpToDate;
+        return ok() ? r : kUpToDate;
+    }
+    std::string get_str(const char* name) {
+        if (!ok()) return "";
+        jmethodID m = e->GetStaticMethodID(c, name, "()Ljava/lang/String;");
+        if (!m || !ok()) return "";
+        auto s = (jstring)e->CallStaticObjectMethod(c, m);
+        if (!ok() || !s) return "";
+        const char* u = e->GetStringUTFChars(s, nullptr);
+        std::string r = u ? u : "";
+        if (u) e->ReleaseStringUTFChars(s, u);
+        e->DeleteLocalRef(s);
+        return r;
+    }
+    void call(const char* name, const char* arg = nullptr) {
+        if (!ok()) return;
+        jmethodID m = e->GetStaticMethodID(c, name, arg ? "(Ljava/lang/String;)V" : "()V");
+        if (!m || !ok()) return;
+        if (arg) { jstring s = e->NewStringUTF(arg); e->CallStaticVoidMethod(c, m, s); e->DeleteLocalRef(s); }
+        else e->CallStaticVoidMethod(c, m);
+        ok();
+    }
+};
+#endif
 // Logo de GitHub (octicon "mark-github", licencia MIT), 32x32: opacidad de 0 (" ") a 8 ("@").
 constexpr const char* kGitHubIcon[32] = {
     "           -+*#@@#*+-           ",
@@ -216,6 +265,28 @@ void draw(ge::Pass& p, uint32_t Wi, uint32_t Hi) {
 #endif
     text(hint, W / 2, H * 0.95f, H * 0.022f, rgba(115, 128, 158));
 
+    // ---- actualización (arriba a la izquierda, solo si hay una versión nueva en GitHub) ----
+    g_upd[0] = g_upd[1] = g_upd[2] = g_upd[3] = 0;
+#ifdef __ANDROID__
+    {
+        Jni j;
+        const int st = j.get_int("updateState");
+        std::string label;
+        if (st == kAvailable) label = "Update to " + j.get_str("updateTag");
+        else if (st == kDownloading) label = "Downloading update  " + std::to_string(j.get_int("updateProgress")) + "%";
+        else if (st == kInstalling) label = "Installing update...";
+        else if (st == kFailed) label = "Update failed, tap to retry";
+        if (!label.empty()) {
+            const float ch = H * 0.026f, m = H * 0.04f, px = ch * 0.8f, py = ch * 0.55f;
+            const float x0 = m, x1 = x0 + text_w(label, ch) + px * 2, y0 = m + ch / 2 - ch / 2 - py, y1 = y0 + ch + py * 2;
+            const bool tappable = st == kAvailable || st == kFailed;
+            rrect(x0, y0, x1, y1, (y1 - y0) / 2, tappable ? kAccent : rgba(255, 255, 255, 30));
+            text(label, (x0 + x1) / 2, (y0 + y1) / 2, ch, tappable ? rgba(50, 30, 0) : rgba(255, 255, 255));
+            if (tappable) { const float pad = H * 0.02f; g_upd[0] = x0 - pad; g_upd[1] = y0 - pad; g_upd[2] = x1 + pad; g_upd[3] = y1 + pad; }
+        }
+    }
+#endif
+
     // ---- crédito (arriba a la derecha, se puede tocar) ----
     {
         const float ch = H * 0.026f, cw = text_w(kCreditText, ch), m = H * 0.04f;
@@ -242,6 +313,13 @@ void draw(ge::Pass& p, uint32_t Wi, uint32_t Hi) {
 
 // Toque o clic en (x, y) píxeles de pantalla.
 void tap(float x, float y) {
+#ifdef __ANDROID__
+    if (x >= g_upd[0] && x <= g_upd[2] && y >= g_upd[1] && y <= g_upd[3] && g_upd[2] > 0) {
+        LOGI("launcher", "actualizando");
+        Jni().call("updateStart");
+        return;
+    }
+#endif
     if (x >= g_credit[0] && x <= g_credit[2] && y >= g_credit[1] && y <= g_credit[3]) {
         LOGI("launcher", "abriendo %s", kCreditUrl);
         SDL_OpenURL(kCreditUrl);
@@ -290,6 +368,10 @@ void run() {
     ge::g_screen_overlay = draw;
     ge::g_event_hook = on_event;
     LOGI("launcher", "menú de inicio");
+#ifdef __ANDROID__
+    static bool checked = false;   // una vez por arranque
+    if (!checked) { checked = true; Jni().call("updateCheck", kAppVersion); }
+#endif
 
     // Lo que esté apretado al abrir (p. ej. Enter del lanzador) no cuenta hasta soltarlo.
     uint32_t prev = ~0u;

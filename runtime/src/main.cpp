@@ -19,7 +19,6 @@
 #include <sys/system_properties.h>
 #endif
 
-static const char* kAppVersion = "0.1.1";   // igual a versionName de android/AndroidManifest.xml
 #endif
 
 using namespace rt;
