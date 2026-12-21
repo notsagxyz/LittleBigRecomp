@@ -1,5 +1,6 @@
 // Núcleo del runtime: log, memoria, fibras, búsqueda de funciones y errores del código generado.
 #include "rt.h"
+#include "audio_out.h"
 #include "kernel.h"
 #include "ge.h"
 #include "ui.h"
@@ -507,14 +508,29 @@ extern "C" void rt_func_hook(PspCtx* c, uint32_t a) {
         if (!bink || !rt::ge::g_video.fps_unlock) break;
         uint32_t cur = r32(bink + 12), rate = r32(bink + 20), div = r32(bink + 24);
         uint64_t now = rt::now_us();
-        if (bink != g_video_handle || cur < g_video_f0) {
+        // Video nuevo: otro gestor, el cuadro retrocede, cambia el total o se reservó de nuevo el audio del
+        // video. El juego reutiliza el mismo gestor, así que sin esto el segundo video corría al doble a
+        // 60 fps (el reloj seguía el del anterior) y el juego descartaba partes de la voz.
+        static uint32_t last_cur = 0, last_total = 0, last_gen = 0;
+        uint32_t total = r32(bink + 8), gen = rt::audio_out2_generation();
+        bool fresh = bink != g_video_handle || cur < g_video_f0 || cur < last_cur || total != last_total || gen != last_gen;
+        last_cur = cur; last_total = total; last_gen = gen;
+        if (fresh) {
             g_video_handle = bink; g_video_t0 = now; g_video_f0 = cur;
             LOGI("video", "video %08X: %u cuadros, desde el cuadro %u, %.2f fps (avance al ritmo del reloj)", bink, r32(bink + 8), cur, div ? (double)rate / div : 0.0);
         }
         if (!rate || !div) break;
         // cuadros que el video ya debería haber avanzado según el reloj (29,97 por segundo)
         uint64_t due = (now - g_video_t0) * rate / ((uint64_t)div * 1000000u);
-        if ((uint64_t)(cur - g_video_f0) > due) c->r[4] = g_video_dummy;   // va adelantado: este cuadro no avanza
+        bool hold = (uint64_t)(cur - g_video_f0) > due;
+        if (hold) c->r[4] = g_video_dummy;   // va adelantado: este cuadro no avanza
+        static uint64_t last_log = 0;
+        if (now - last_log >= 1000000) {
+            last_log = now;
+            int64_t played = rt::audio_out2_played_us();
+            LOGD("video", "cuadro %u  reloj %llu  audio %.1f cuadros (%.2f s)", cur - g_video_f0, (unsigned long long)due,
+                 played < 0 ? -1.0 : played * (double)rate / ((double)div * 1e6), played / 1e6);
+        }
         break;
     }
     default: break;

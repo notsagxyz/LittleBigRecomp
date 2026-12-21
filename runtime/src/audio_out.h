@@ -27,5 +27,7 @@ void pump();
 namespace rt {
 // El canal Output2 está reservado: lo usa el audio de los videos Bink (hle_audio.cpp).
 bool audio_out2_reserved();
+int64_t audio_out2_played_us();
+uint32_t audio_out2_generation();   // cambia con cada video nuevo   // audio del video ya sonado (µs), -1 si no hay
 void audio_out2_check();
 }

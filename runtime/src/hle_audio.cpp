@@ -145,6 +145,15 @@ static void sceAudioGetChannelRestLength(PspCtx* c) {
 }
 
 bool audio_out2_reserved() { return g_out2.reserved; }
+static uint32_t g_out2_gen = 0;   // sube con cada reserva de Output2 (un video nuevo)
+uint32_t audio_out2_generation() { return g_out2_gen; }
+// Microsegundos de audio del video que ya sonaron (enviados menos lo pendiente); -1 si todavía no hay.
+int64_t audio_out2_played_us() {
+    if (!g_out2.reserved || !g_out2.submitted) return -1;
+    uint64_t sent = g_out2.submitted * (uint64_t)g_out2.samples * 1000000ull / g_out2.rate;
+    uint64_t pend = pending_us(g_out2, now_us());
+    return sent > pend ? (int64_t)(sent - pend) : 0;
+}
 // Diagnóstico: si el audio del video lleva más de 300 ms sin envíos, muestra en qué espera cada hilo (una vez por hueco).
 // Diagnóstico LBP_FIND_COUNTER: busca en la RAM contadores que suben uno por cuadro mientras suena
 // un video (foto al empezar, comparación al liberar el canal).
@@ -205,6 +214,7 @@ static void sceAudioOutput2Reserve(PspCtx* c) {
     g_out2.reserved = true; g_out2.samples = A(c, 0);
     open_stream(g_out2, "out2");
     g_out2.t_open = now_us();
+    g_out2_gen++;
     LOGI("audio", "Output2 reservado (video Bink): %u muestras", g_out2.samples);
     if (g_find_counter) counter_snapshot();
     RET(c, 0);
