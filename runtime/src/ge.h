@@ -118,6 +118,7 @@ void backend_request_screenshot(const std::string& path_png);  // captura tras e
 void backend_pump_events();                  // eventos de ventana (cierre, teclado)
 void backend_shutdown();
 const std::string& backend_error();          // primer error de Vulkan ("" si no hubo)
+bool backend_depth_clamp();                  // la GPU recorta la profundidad (depthClamp); si no, se emula
 void report_vk_error();                      // Android: avisa una vez con el error y dónde está el registro
 
 // ---- Frontend (ge_state.cpp) ----

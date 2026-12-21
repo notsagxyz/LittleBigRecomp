@@ -411,6 +411,7 @@ static void do_prim(uint32_t data) {
     const bool clear = R[0xD3] & 1;
     const bool texen = (R[0x1E] & 1) && !clear;
     const bool lighting = (R[0x17] & 1) && !through && f.nrm;
+    const bool depth_clamp = backend_depth_clamp();
     auto tt0 = std::chrono::steady_clock::now();
     Texture* tex = texen ? get_texture() : nullptr;
     g_prof_tex_us += (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - tt0).count();
@@ -465,6 +466,9 @@ static void do_prim(uint32_t data) {
             float cw = clip[3];
             float X = clip[0] * vsx + cw * (vcx - ofx), Y = clip[1] * vsy + cw * (vcy - ofy), Z = clip[2] * vsz + cw * vcz;
             o.pos[0] = X / W * 2 - cw; o.pos[1] = Y / H * 2 - cw; o.pos[2] = Z / 65535.0f; o.pos[3] = cw;
+            // La PSP no descarta geometría por profundidad. Sin depthClamp (varias GPU Mali) Vulkan
+            // recortaría lo que queda fuera de [0, w] y desaparecerían partes de la escena: se ajusta por vértice.
+            if (!depth_clamp && cw > 0) o.pos[2] = std::min(std::max(o.pos[2], 0.0f), cw);
             if (cw != 0) { sx[i] = X / cw; sy[i] = Y / cw; } else { sx[i] = sy[i] = 0; }
             // Coordenadas de textura
             if (uvgen == 0) { o.uv[0] = v.uv[0] * su + ou; o.uv[1] = v.uv[1] * sv + ov; }

@@ -691,7 +691,7 @@ bool backend_init(const char* title) {
     VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     qci.queueFamilyIndex = g_qfam; qci.queueCount = 1; qci.pQueuePriorities = &prio;
     VkPhysicalDeviceFeatures en{};
-    g_depth_clamp = feats.depthClamp; en.depthClamp = feats.depthClamp;
+    g_depth_clamp = feats.depthClamp && !getenv("LBP_NO_DEPTH_CLAMP"); en.depthClamp = g_depth_clamp;
     const char* dexts[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
@@ -1007,6 +1007,7 @@ void backend_pump_events() {
 }
 
 const std::string& backend_error() { return g_vk_error; }
+bool backend_depth_clamp() { return g_depth_clamp; }
 
 // Si Vulkan falló, se avisa una vez con el error y dónde está el registro (si no, solo se vería negro).
 void report_vk_error() {
