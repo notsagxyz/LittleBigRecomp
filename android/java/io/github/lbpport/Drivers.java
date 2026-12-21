@@ -87,9 +87,7 @@ final class Drivers {
             JSONObject j = new JSONObject(read(meta));
             lib = j.optString("libraryName", "");
             name = j.optString("name", "");
-            String ver = j.optString("driverVersion", "");
             if (name.isEmpty()) name = lib;
-            if (!ver.isEmpty() && !name.contains(ver)) name = name + " " + ver;
         } else if (soCount == 1) {
             lib = soName;
             name = soName;
