@@ -1,0 +1,15 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "LittleBigPlanet",
+  "wikidata": "Q282548",
+  "system": "PSP",
+  "type": "recomp",
+  "original": { "region": "USA", "serial": "UCUS-98744" },
+  "project": "LittleBigRecomp",
+  "status": "in-progress",
+  "targets": ["Android"],
+  "toolchain": "psprecomp",
+  "approach": "MIPS code translated to C and compiled to native ARM64 on the phone; custom runtime with a Vulkan renderer",
+  "maintainers": [{ "name": "notsagxyz", "link": "https://github.com/notsagxyz" }],
+  "notes": "Runs at 60 fps (the original runs at 30), up to 4x the PSP resolution, with touch controls or a controller. Menus, videos, music, sound effects and the tutorial work, and levels can be played. Now going level by level, fixing whatever doesn't behave like the original. Needs a 64-bit phone with Vulkan and your own copy of the game."
+}
